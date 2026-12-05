@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_GroundIce
+  m_Shader: {fileID: 4800000, guid: e747afcda93ffe84699def23188067ba, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USERADIALEDGEMASK_ON
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _IceMasksTex:
+        m_Texture: {fileID: 2800000, guid: 3676c334307b537499206102fae63e03, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _IceNormalTex:
+        m_Texture: {fileID: 2800000, guid: 6bafe96d6a22c2f4493e63a1ce1eaebd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SnowMaskTex:
+        m_Texture: {fileID: 2800000, guid: 399eb2cafd16d9e42bc650f5c55c8bbd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BubbleIntensity: 1.05
+    - _CrackIntensity: 1.45
+    - _EdgeSoftness: 0.16
+    - _FallbackFreeze: 0.88
+    - _IceSmoothness: 0.96
+    - _IceTiling: 0.42
+    - _NormalScale: 0.58
+    - _ParallaxDepth: 0.085
+    - _ReflectionBoost: 0.72
+    - _ScuffRoughness: 0.35
+    - _SnowDustAmount: 0.88
+    - _UseRadialEdgeMask: 1
+    - _UseRoofOcclusion: 1
+    m_Colors:
+    - _BubbleColor: {r: 0.82, g: 0.9, b: 0.97, a: 1}
+    - _CrackColor: {r: 0.86, g: 0.94, b: 1, a: 1}
+    - _DeepIceColor: {r: 0.045, g: 0.085, b: 0.135, a: 1}
+    - _SnowDustColor: {r: 0.86, g: 0.9, b: 0.94, a: 1}
+    - _SurfaceTint: {r: 0.48, g: 0.64, b: 0.78, a: 1}
+  m_BuildTextureStacks: []

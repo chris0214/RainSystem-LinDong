@@ -1,0 +1,90 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_Preset_SnowAsphalt
+  m_Shader: {fileID: 4800000, guid: 87bba15257835ba46aaef1d365645163, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USEROOFOCCLUSION_ON
+  - _USETRIPLANAR_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: 0b415494245dd6f4b9874298f9db96bc, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: 3832b24a296b3f343a5a923c5dc18609, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SnowGlintDictTex:
+        m_Texture: {fileID: 2800000, guid: 278cc279873772d49b8ed1021381bcc6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SnowMaskTex:
+        m_Texture: {fileID: 2800000, guid: 399eb2cafd16d9e42bc650f5c55c8bbd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SnowNormalTex:
+        m_Texture: {fileID: 2800000, guid: d84059869764d43498b9d8174ba0a4d5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SnowPowderNormalTex:
+        m_Texture: {fileID: 2800000, guid: 02a1e18dfe5a1964198a5a923c7d8514, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BreakupIntensity: 0.82
+    - _BumpScale: 1
+    - _CreviceFill: 0.62
+    - _EnableVertexSink: 0
+    - _FallbackSnow: 0.82
+    - _FootprintRimHeight: 0.026
+    - _FootprintSinkDepth: 0.095
+    - _FootprintStrength: 0
+    - _GlimmerDensity: 135
+    - _GlimmerIntensity: 0.42
+    - _GlimmerThreshold: 0.72
+    - _Glossiness: 0.24
+    - _HeightOffset: 0
+    - _IceGlazeStrength: 0.26
+    - _Metallic: 0
+    - _PowderNormalScale: 0.72
+    - _SlopeCutoff: 0.28
+    - _SlopeFalloff: 0.32
+    - _SnowCoverage: 0.94
+    - _SnowFlatten: 0.82
+    - _SnowNormalScale: 1.05
+    - _SnowScale: 0.14
+    - _SnowSmoothness: 0.14
+    - _SnowThickness: 1
+    - _SnowVelvet: 0.58
+    - _SubsurfaceStrength: 0.42
+    - _TransitionSharpness: 3.8
+    - _UseLocalUV: 0
+    - _UseRoofOcclusion: 1
+    - _UseTriplanar: 1
+    - _WetEdgeDarken: 0.52
+    - _WindBuildupMul: 0.85
+    m_Colors:
+    - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _SnowColor: {r: 0.88, g: 0.91, b: 0.95, a: 1}
+    - _SnowShadowTint: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+  m_BuildTextureStacks: []

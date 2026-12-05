@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_VolumetricSnowFog
+  m_Shader: {fileID: 4800000, guid: ef90f0b385223bb4592d3ce6a06bccd2, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BlueNoiseTex:
+        m_Texture: {fileID: 2800000, guid: 3afba1af2c8b40a46b9923b60e89eb81, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FogVolume3D:
+        m_Texture: {fileID: 11700000, guid: 4ccb344567c586f4e80776d256fc53fd, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BaseHeight: 0
+    - _DriftSpeed: 0.34
+    - _FallbackSnow: 0.78
+    - _FogDensity: 0.045
+    - _GroundDriftDensity: 0.11
+    - _GroundDriftHeight: 1.65
+    - _GroundDriftNearFade: 2
+    - _GroundDriftScale: 0.055
+    - _GroundDriftSpeed: 0.85
+    - _HeightFalloff: 0.036
+    - _IndoorSuppress: 0.9
+    - _MaxDistance: 135
+    - _MaxOpacity: 0.92
+    - _MieAnisotropy: 0.52
+    - _MieStrength: 0.85
+    - _NearMarchRange: 40
+    - _NoiseContrast: 1.38
+    - _NoiseScale: 0.02
+    - _PointLightHaloStrength: 1.75
+    - _SnowFallDrift: 0.42
+    - _SquallScale: 0.038
+    - _StartDistance: 2.4
+    - _UseRoofOcclusion: 1
+    m_Colors:
+    - _FogColor: {r: 0.58, g: 0.67, b: 0.78, a: 1}
+    - _HorizonScatterColor: {r: 0.86, g: 0.91, b: 0.97999996, a: 1}
+  m_BuildTextureStacks: []

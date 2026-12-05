@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_ParallaxSnowShells
+  m_Shader: {fileID: 4800000, guid: 17f015281814bc34894901e96b64ea11, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USEROOFOCCLUSION_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _FlakeAtlas:
+        m_Texture: {fileID: 2800000, guid: 8bff7dc4c7468174eae6e81ae02d59a9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VolumeNoise3D:
+        m_Texture: {fileID: 11700000, guid: 4ccb344567c586f4e80776d256fc53fd, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _FallSpeed: 1.45
+    - _FallbackSnow: 0.78
+    - _GustBreakup: 0.52
+    - _HorizontalTiling: 116
+    - _LightResponse: 0.95
+    - _ShellDensity: 2
+    - _SoftDepthFade: 1.25
+    - _SubsurfaceStrength: 0.65
+    - _SwayAmplitude: 0.28
+    - _UseRoofOcclusion: 1
+    - _VerticalTiling: 64
+    - _WindShearScale: 0.78
+    m_Colors:
+    - _TintColor: {r: 0.93, g: 0.96, b: 1, a: 0.78}
+  m_BuildTextureStacks: []

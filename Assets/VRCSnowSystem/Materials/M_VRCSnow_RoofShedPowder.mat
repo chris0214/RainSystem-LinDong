@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_RoofShedPowder
+  m_Shader: {fileID: 4800000, guid: c7913fabd9ccfdb408c699eafdc36a16, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BokehAtlas:
+        m_Texture: {fileID: 2800000, guid: 9509e5f8a3c45b74bb7759d7665050d6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FlakeAtlas:
+        m_Texture: {fileID: 2800000, guid: 8bff7dc4c7468174eae6e81ae02d59a9, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VolumeNoise3D:
+        m_Texture: {fileID: 11700000, guid: 4ccb344567c586f4e80776d256fc53fd, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _CrystalRowOnly: 0
+    - _FakeDoFDistance: 0.35
+    - _FarFadeDistance: 36
+    - _GateBySnowfall: 0
+    - _GlimmerIntensity: 0.24
+    - _LightResponse: 0.95
+    - _NearClipFade: 0.16
+    - _SoftParticleFade: 2.4
+    - _SubsurfaceStrength: 0.65
+    - _UseRoofOcclusion: 0
+    m_Colors:
+    - _SubsurfaceColor: {r: 0.82, g: 0.89, b: 0.96999997, a: 1}
+    - _TintColor: {r: 0.95, g: 0.97, b: 1, a: 0.88}
+  m_BuildTextureStacks: []

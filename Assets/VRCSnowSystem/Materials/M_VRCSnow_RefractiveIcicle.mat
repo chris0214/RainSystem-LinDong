@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_VRCSnow_RefractiveIcicle
+  m_Shader: {fileID: 4800000, guid: 4e8a5924cc84deb44a49e306d5511d10, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _LINKVRCSNOWWEATHER_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _IceMasksTex:
+        m_Texture: {fileID: 2800000, guid: 3676c334307b537499206102fae63e03, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _IceNormalTex:
+        m_Texture: {fileID: 2800000, guid: 6bafe96d6a22c2f4493e63a1ce1eaebd, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _CoreCloudiness: 0.46
+    - _DetailNormalScale: 0.58
+    - _DetailTiling: 2.6
+    - _FallbackFreeze: 0.88
+    - _FresnelStrength: 1.48
+    - _IceDispersion: 0.0012
+    - _LinkVRCSnowWeather: 1
+    - _MaxGrabHDR: 8
+    - _MinIcicleScale: 0.25
+    - _RefractionStrength: 0.018
+    - _SnowCollarStrength: 0.68
+    - _SpecularStrength: 1.85
+    - _SubsurfaceStrength: 0.95
+    m_Colors:
+    - _CoreFrostTint: {r: 0.92, g: 0.96, b: 1, a: 1}
+    - _DeepRimTint: {r: 0.34, g: 0.54, b: 0.74, a: 1}
+    - _IceTint: {r: 0.76, g: 0.9, b: 1, a: 1}
+    - _SnowCollarTint: {r: 0.87, g: 0.9, b: 0.95, a: 1}
+  m_BuildTextureStacks: []

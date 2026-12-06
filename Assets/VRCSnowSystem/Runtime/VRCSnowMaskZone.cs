@@ -15,7 +15,7 @@ namespace VRCSnow
         [Tooltip("Enable or disable this snow exclusion/melt box.")]
         public bool maskEnabled = true;
 
-        [Tooltip("Half-extents in local units (multiplied by Transform lossyScale). Default (1,1,1) means a 2x2x2m box at scale 1.")]
+        [Tooltip("Full box dimensions in local meters (multiplied by Transform lossyScale). Default (4,3,4) means a 4x3x4m box at scale 1.")]
         public Vector3 boxSize = new Vector3(4.0f, 3.0f, 4.0f);
 
         [Tooltip("Soft feathered melt transition width at box boundary (meters).")]

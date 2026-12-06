@@ -25,6 +25,10 @@ namespace VRCSnow.Editor
         private static Camera _hiddenPreviewCam;
         private static Vector3 _lastCamOrigin = new Vector3(-99999f, -99999f, -99999f);
         private static bool _hasSnapshot;
+        private static VRCSnowWeatherController _cachedController;
+        private static bool _controllerLookupDirty = true;
+        private static float _lastAppliedEditDeepDepth = -1f;
+        private static int _lastAppliedEditWalkMode = -1;
 
         // Live WYSIWYG refresh tracking for selected NoSnowBlocker air-walls (adopted from VRCRain v1.4.0!)
         private static int _lastSelBlockerId;
@@ -34,19 +38,52 @@ namespace VRCSnow.Editor
         public static bool LivePreviewEnabled
         {
             get => EditorPrefs.GetBool(PrefKeyEnabled, true);
-            set { EditorPrefs.SetBool(PrefKeyEnabled, value); _forceDirty = true; SceneView.RepaintAll(); }
+            set
+            {
+                if (value == LivePreviewEnabled) return;
+                EditorPrefs.SetBool(PrefKeyEnabled, value);
+                _forceDirty = true;
+                _lastAppliedEditDeepDepth = -1f;
+                SceneView.RepaintAll();
+            }
         }
 
         public static bool QuickHudVisible
         {
             get => EditorPrefs.GetBool(PrefKeyHudVisible, true);
-            set { EditorPrefs.SetBool(PrefKeyHudVisible, value); SceneView.RepaintAll(); }
+            set
+            {
+                if (value == QuickHudVisible) return;
+                EditorPrefs.SetBool(PrefKeyHudVisible, value);
+                SceneView.RepaintAll();
+            }
         }
 
         public static bool ShowBlockersInEditor
         {
             get => EditorPrefs.GetBool(PrefKeyShowBlockers, true);
-            set { EditorPrefs.SetBool(PrefKeyShowBlockers, value); SceneView.RepaintAll(); }
+            set
+            {
+                if (value == ShowBlockersInEditor) return;
+                EditorPrefs.SetBool(PrefKeyShowBlockers, value);
+                SceneView.RepaintAll();
+            }
+        }
+
+        public static VRCSnowWeatherController GetCachedController()
+        {
+            if (_controllerLookupDirty || _cachedController == null)
+            {
+                _cachedController = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+                _controllerLookupDirty = false;
+            }
+            return _cachedController;
+        }
+
+        private static void OnHierarchyChanged()
+        {
+            _controllerLookupDirty = true;
+            _lastAppliedEditDeepDepth = -1f;
         }
 
         private static bool HudExpanded
@@ -61,6 +98,8 @@ namespace VRCSnow.Editor
 
             EditorApplication.update -= OnEditorUpdate;
             EditorApplication.update += OnEditorUpdate;
+            EditorApplication.hierarchyChanged -= OnHierarchyChanged;
+            EditorApplication.hierarchyChanged += OnHierarchyChanged;
             SceneView.duringSceneGui -= OnSceneGUI;
             SceneView.duringSceneGui += OnSceneGUI;
             Camera.onPreCull -= OnCameraPreCull;
@@ -101,6 +140,7 @@ namespace VRCSnow.Editor
 
         private static void CleanupAll()
         {
+            EditorApplication.hierarchyChanged -= OnHierarchyChanged;
             Camera.onPreCull -= OnCameraPreCull;
             Shader.SetGlobalFloat("_UdonVRCSnow_ShowBlockersInEditor", 0.0f);
             CleanupHiddenCam();
@@ -141,15 +181,20 @@ namespace VRCSnow.Editor
             {
                 Shader.SetGlobalVector("_UdonVRCSnow_Params", Vector4.zero);
                 Shader.SetGlobalVector("_UdonVRCSnow_Cover", Vector4.zero);
-                VRCSnowWeatherController inactiveCtrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
-                if (inactiveCtrl != null)
+                if (_lastAppliedEditDeepDepth > 0.001f || _lastAppliedEditDeepDepth < 0f)
                 {
-                    ApplyEditModeDeepSnowVisuals(inactiveCtrl, 0f);
+                    VRCSnowWeatherController inactiveCtrl = GetCachedController();
+                    if (inactiveCtrl != null)
+                    {
+                        ApplyEditModeDeepSnowVisuals(inactiveCtrl, 0f);
+                    }
+                    _lastAppliedEditDeepDepth = 0f;
+                    _lastAppliedEditWalkMode = -1;
                 }
                 return;
             }
 
-            VRCSnowWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+            VRCSnowWeatherController ctrl = GetCachedController();
             if (ctrl == null || !ctrl.gameObject.activeInHierarchy)
             {
                 return;
@@ -245,7 +290,7 @@ namespace VRCSnow.Editor
                 _hiddenPreviewCam.aspect = 1.0f;
             }
 
-            int res = Mathf.Max(64, ctrl.occlusionResolution);
+            int res = (occRT.width > 0) ? occRT.width : Mathf.Max(64, ctrl.occlusionResolution);
             float ortho = Mathf.Max(4f, ctrl.occlusionOrthoSize);
             float diam = ortho * 2f;
             float texel = diam / res;
@@ -313,7 +358,12 @@ namespace VRCSnow.Editor
                 (ctrl.deepSnowWalkMode == 1) ? 2.0f : 1.0f));
             Shader.SetGlobalFloat("_UdonVRCSnow_QualityTier", (float)ctrl.qualityTier);
 
-            ApplyEditModeDeepSnowVisuals(ctrl, deepD);
+            if (Mathf.Abs(deepD - _lastAppliedEditDeepDepth) > 0.001f || ctrl.deepSnowWalkMode != _lastAppliedEditWalkMode)
+            {
+                ApplyEditModeDeepSnowVisuals(ctrl, deepD);
+                _lastAppliedEditDeepDepth = deepD;
+                _lastAppliedEditWalkMode = ctrl.deepSnowWalkMode;
+            }
 
             Vector4[] mp = new Vector4[4];
             Vector4[] me = new Vector4[4];
@@ -346,6 +396,9 @@ namespace VRCSnow.Editor
                 Shader.SetGlobalVector("_UdonVRCSnow_OccOrigin", new Vector4(_lastCamOrigin.x, _lastCamOrigin.y, _lastCamOrigin.z, invDiam));
                 Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, ctrl.occlusionSurfaceBias, ctrl.occlusionVerticalSoftness));
                 Shader.SetGlobalTexture("_UdonVRCSnow_OccDepthTex", ctrl.occlusionDepthTexture);
+                float rtW = Mathf.Max(1f, (float)ctrl.occlusionDepthTexture.width);
+                float rtH = Mathf.Max(1f, (float)ctrl.occlusionDepthTexture.height);
+                Shader.SetGlobalVector("_UdonVRCSnow_OccDepthTex_TexelSize", new Vector4(1.0f / rtW, 1.0f / rtH, rtW, rtH));
             }
             else
             {
@@ -367,13 +420,15 @@ namespace VRCSnow.Editor
 
         private static void ApplyEditModeDeepSnowVisuals(VRCSnowWeatherController ctrl, float deepD)
         {
+            GameObject selectedGO = Selection.activeGameObject;
             bool showBlanket = (deepD > 0.015f);
             if (ctrl.deepSnowBlanketRenderers != null)
             {
                 for (int i = 0; i < ctrl.deepSnowBlanketRenderers.Length; i++)
                 {
                     Renderer r = ctrl.deepSnowBlanketRenderers[i];
-                    if (r != null && r.enabled != showBlanket)
+                    if (r == null || r.gameObject == selectedGO) continue;
+                    if (r.enabled != showBlanket)
                     {
                         r.enabled = showBlanket;
                     }
@@ -387,7 +442,7 @@ namespace VRCSnow.Editor
                 for (int i = 0; i < ctrl.deepSnowWalkColliderRoots.Length; i++)
                 {
                     Transform t = ctrl.deepSnowWalkColliderRoots[i];
-                    if (t == null) continue;
+                    if (t == null || t.gameObject == selectedGO) continue;
                     Vector3 sc = t.localScale;
                     if (Mathf.Abs(sc.y - colScaleY) > 0.002f)
                     {
@@ -408,8 +463,8 @@ namespace VRCSnow.Editor
                 for (int i = 0; i < ctrl.deepSnowRoofCaps.Length; i++)
                 {
                     Transform cap = ctrl.deepSnowRoofCaps[i];
-                    if (cap == null) continue;
-                    float baseY = hasBase ? Mathf.Max(0.05f, ctrl.deepSnowRoofCapBaseScaleY[i]) : 1.0f;
+                    if (cap == null || cap.gameObject == selectedGO) continue;
+                    float baseY = hasBase ? Mathf.Max(0.05f, ctrl.deepSnowRoofCapBaseScaleY[i]) : Mathf.Max(0.05f, cap.localScale.y);
                     float targetY = baseY * capMul;
                     Vector3 sc = cap.localScale;
                     if (Mathf.Abs(sc.y - targetY) > 0.002f)
@@ -423,38 +478,23 @@ namespace VRCSnow.Editor
         private static void ApplyQuickCover(VRCSnowWeatherController ctrl, float cov, float thick, float deepMeters)
         {
             if (ctrl == null) return;
-            bool needSunnySnow = ctrl.autoAccumulateFromSnowfall && ctrl.targetSnowIntensity < 0.05f;
-            if (Application.isPlaying)
+            VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "VRCSnow Quick Cover", c =>
             {
-                if (needSunnySnow)
+                if (c.autoAccumulateFromSnowfall && c.targetSnowIntensity < 0.05f)
                 {
-                    ctrl.SetManualAccumulation(0.92f);
+                    c.autoAccumulateFromSnowfall = false;
+                    c.manualSnowAccumulation = 0.92f;
                 }
-                ctrl.SetSnowCoverageAndThickness(cov, thick);
-                ctrl.SetDeepSnowSettings(deepMeters, ctrl.deepSnowWalkMode);
-            }
-            else
-            {
-                Undo.RecordObject(ctrl, "VRCSnow Quick Cover");
-                if (needSunnySnow)
-                {
-                    ctrl.autoAccumulateFromSnowfall = false;
-                    ctrl.manualSnowAccumulation = 0.92f;
-                }
-                ctrl.globalSnowCoverage = cov;
-                ctrl.globalSnowThickness = thick;
-                ctrl.deepSnowDepthMeters = deepMeters;
-                EditorUtility.SetDirty(ctrl);
-                UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
-                MarkDirty();
-                SceneView.RepaintAll();
-            }
+                c.globalSnowCoverage = cov;
+                c.globalSnowThickness = thick;
+                c.deepSnowDepthMeters = deepMeters;
+            });
         }
 
         private static void OnSceneGUI(SceneView sv)
         {
             if (Application.isBatchMode || !QuickHudVisible) return;
-            VRCSnowWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+            VRCSnowWeatherController ctrl = GetCachedController();
             if (ctrl == null) return;
 
             Handles.BeginGUI();

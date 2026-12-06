@@ -145,8 +145,13 @@ Shader "VRCSnow/Foliage/LitSnowFoliage"
             float frostEdge = saturate((1.0 - abs(geomN.y)) * accum * _SnowFrostRim);
 
             half3 snowCol = lerp(_SnowShadowTint.rgb, _SnowColor.rgb, (half)saturate(geomN.y * 0.5 + 0.5));
-            half3 albedo = lerp(c.rgb, lerp(c.rgb, _SnowShadowTint.rgb, 0.45h), (half)frostEdge);
+            half3 albedo;
+            #if !defined(UNITY_PASS_META)
+            albedo = lerp(c.rgb, lerp(c.rgb, _SnowShadowTint.rgb, 0.45h), (half)frostEdge);
             albedo = lerp(albedo, snowCol, (half)snowCap);
+            #else
+            albedo = c.rgb;
+            #endif
 
             half smoothness = lerp(_Glossiness, (half)_SnowSmoothness, (half)max(snowCap, frostEdge * 0.5));
 

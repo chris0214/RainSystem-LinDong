@@ -264,11 +264,11 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
                     if (abs(dispY) > 1e-4)
                     {
                         float curY = v.vertex.y;
-                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, dispY, 0.0));
-                        // Hard floor-safe clamp: never pushes below +2.4cm above plaza floor!
-                        float safeFloor = min(curY, 0.024);
-                        v.vertex.y = max(safeFloor, curY + objDisp.y);
-                        v.vertex.xz += objDisp.xz;
+                        float clampedWorldDisp = (curY > 0.05)
+                            ? max(0.024 - curY, dispY)
+                            : clamp(dispY, -effSink, effRim);
+                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, clampedWorldDisp, 0.0));
+                        v.vertex.xyz += objDisp;
                     }
                 }
             }
@@ -329,7 +329,9 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
             sIn.glimmerThreshold = _GlimmerThreshold;
             sIn.footprintStrength = _FootprintStrength;
 
+            #if !defined(UNITY_PASS_META)
             VRCSnow_ApplyWorldSnow(sIn, albedo, baseNormal, metallic, smoothness, snowEmissive);
+            #endif
 
             o.Albedo = albedo;
             o.Normal = baseNormal;

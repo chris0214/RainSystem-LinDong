@@ -1,7 +1,9 @@
 #if UNITY_EDITOR
+using System;
 using UdonSharpEditor;
 using UnityEditor;
 using UnityEngine;
+using VRC.Udon;
 
 namespace VRCSnow.Editor
 {
@@ -61,6 +63,45 @@ namespace VRCSnow.Editor
                 new Color(0.86f, 0.91f, 0.97f, 1f), 1.30f, true, 0.65f, 1.15f, 0.95f, "雪雾");
         }
 
+        /// <summary>
+        /// Unified UdonSharp 1.x Play-Mode & Edit-Mode safe mutation helper (fixes P1-5):
+        /// In Play Mode / ClientSim, pulls live Udon VM state -> mutates proxy -> copies back to Udon VM
+        /// -> invokes SendCustomEvent("ApplySyncedEditorState") inside the actual UdonBehaviour!
+        /// </summary>
+        public static void ApplyControllerMutation(VRCSnowWeatherController ctrl, string undoLabel, Action<VRCSnowWeatherController> mutate)
+        {
+            if (ctrl == null || mutate == null) return;
+            if (Application.isPlaying)
+            {
+                UdonSharpEditorUtility.CopyUdonToProxy(ctrl);
+                mutate(ctrl);
+                SyncProxyToRunningUdon(ctrl);
+            }
+            else
+            {
+                Undo.RecordObject(ctrl, undoLabel);
+                mutate(ctrl);
+                EditorUtility.SetDirty(ctrl);
+                UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
+                VRCSnowSceneViewPreview.MarkDirty();
+                SceneView.RepaintAll();
+            }
+        }
+
+        /// <summary>
+        /// Pushes already-edited proxy fields from an Inspector / Control Panel straight into the running Udon VM.
+        /// </summary>
+        public static void SyncProxyToRunningUdon(VRCSnowWeatherController ctrl)
+        {
+            if (ctrl == null) return;
+            UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
+            UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(ctrl);
+            if (backing != null)
+            {
+                backing.SendCustomEvent("ApplySyncedEditorState");
+            }
+        }
+
         public static void ApplyEditorWeatherPreset(
             float snowIntensity,
             float densityMul,
@@ -75,44 +116,29 @@ namespace VRCSnow.Editor
             float snowThickness,
             string label)
         {
-            VRCSnowWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+            VRCSnowWeatherController ctrl = VRCSnowSceneViewPreview.GetCachedController();
             if (ctrl == null)
             {
                 Debug.LogWarning("[VRCSnow] 未找到场景中的 VRCSnowWeatherController，请先拖入 VRCSnowWeatherRig.prefab。");
                 return;
             }
 
-            if (Application.isPlaying)
+            ApplyControllerMutation(ctrl, "VRCSnow Preset " + label, c =>
             {
-                if (snowIntensity <= 0.01f && autoAccumulate)
-                {
-                    ctrl.ApplyDeepSnowOff();
-                }
-                ctrl.SetSnowCoverageAndThickness(snowCoverage, snowThickness);
-                ctrl.SetWeatherState(
-                    snowIntensity, densityMul, driftIntensity, wind, turbulence,
-                    skyTint, subsurfaceBoost, autoAccumulate, manualAccumulation);
-            }
-            else
-            {
-                Undo.RecordObject(ctrl, "VRCSnow Preset " + label);
-                ctrl.targetSnowIntensity = snowIntensity;
-                ctrl.snowDensityMultiplier = densityMul;
-                ctrl.targetDriftIntensity = driftIntensity;
-                ctrl.targetWindVelocity = wind;
-                ctrl.targetTurbulence = turbulence;
-                ctrl.targetSkyAmbientTint = skyTint;
-                ctrl.targetSubsurfaceBoost = subsurfaceBoost;
-                ctrl.autoAccumulateFromSnowfall = autoAccumulate;
-                ctrl.manualSnowAccumulation = manualAccumulation;
-                ctrl.globalSnowCoverage = snowCoverage;
-                ctrl.globalSnowThickness = snowThickness;
-                if (snowIntensity <= 0.01f && autoAccumulate) ctrl.deepSnowDepthMeters = 0.0f;
-                EditorUtility.SetDirty(ctrl);
-                UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
-                VRCSnowSceneViewPreview.MarkDirty();
-                SceneView.RepaintAll();
-            }
+                if (c.cloudSkySyncMode == 2) c.cloudSkySyncMode = 0;
+                c.targetSnowIntensity = snowIntensity;
+                c.snowDensityMultiplier = densityMul;
+                c.targetDriftIntensity = driftIntensity;
+                c.targetWindVelocity = wind;
+                c.targetTurbulence = turbulence;
+                c.targetSkyAmbientTint = skyTint;
+                c.targetSubsurfaceBoost = subsurfaceBoost;
+                c.autoAccumulateFromSnowfall = autoAccumulate;
+                c.manualSnowAccumulation = manualAccumulation;
+                c.globalSnowCoverage = snowCoverage;
+                c.globalSnowThickness = snowThickness;
+                if (snowIntensity <= 0.01f && autoAccumulate) c.deepSnowDepthMeters = 0.0f;
+            });
         }
     }
 }

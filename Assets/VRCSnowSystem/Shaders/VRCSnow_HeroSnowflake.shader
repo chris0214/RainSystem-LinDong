@@ -45,7 +45,6 @@ Shader "VRCSnow/Particle/HeroSnowflake"
             #pragma fragment frag
             #pragma target 3.0
             #pragma multi_compile _ VERTEXLIGHT_ON
-            #pragma multi_compile_particles
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 

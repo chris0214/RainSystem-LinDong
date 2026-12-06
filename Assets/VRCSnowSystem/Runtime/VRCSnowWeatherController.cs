@@ -178,6 +178,13 @@ namespace VRCSnow
         private int _idOccOrigin;
         private int _idOccRange;
         private int _idOccDepthTex;
+        private int _idOccDepthTexelSize;
+        private Material _cachedSkyCheckMat;
+        private bool _skyIsFullCloudSky;
+        private bool _skyIsCloudSkyLite;
+        private bool _skyHasWind;
+        private bool _skyHasSunColor;
+        private bool _skyHasCloudTint;
         private int _idMaskPos0;
         private int _idMaskExt0;
         private int _idMaskPos1;
@@ -200,7 +207,13 @@ namespace VRCSnow
 
         // Pre-allocated UdonSharp-safe footprint tracking buffers (zero per-frame GC allocation)
         private VRCPlayerApi[] _playerCache = new VRCPlayerApi[80];
+        private int[] _remoteStampIds = new int[80];
+        private Vector3[] _remoteLastStampPos = new Vector3[80];
+        private int _remoteStampRRCursor;
         private Vector4[] _stampSlots = new Vector4[8];
+        private Collider[] _cachedWalkColliders;
+        private bool _hasInitialRemoteSync;
+        private float _refillDecayAccum;
         private int _trailPingPong;
         private bool _trailInitialized;
         private float _trailOriginX;
@@ -274,6 +287,30 @@ namespace VRCSnow
             _didPostSpawnCapture = false;
             _captureRenderFrame = -1;
 
+            // Capture baseline roof snow cap Y scales if array was omitted or resized manually (prevents snapping to Y=1!)
+            if (deepSnowRoofCaps != null && deepSnowRoofCaps.Length > 0
+                && (deepSnowRoofCapBaseScaleY == null || deepSnowRoofCapBaseScaleY.Length != deepSnowRoofCaps.Length))
+            {
+                deepSnowRoofCapBaseScaleY = new float[deepSnowRoofCaps.Length];
+                for (int i = 0; i < deepSnowRoofCaps.Length; i++)
+                {
+                    deepSnowRoofCapBaseScaleY[i] = (deepSnowRoofCaps[i] != null) ? Mathf.Max(0.05f, deepSnowRoofCaps[i].localScale.y) : 1.0f;
+                }
+            }
+
+            // Cache deep-snow walk colliders once (zero per-frame GetComponent overhead!)
+            if (deepSnowWalkColliderRoots != null && deepSnowWalkColliderRoots.Length > 0)
+            {
+                _cachedWalkColliders = new Collider[deepSnowWalkColliderRoots.Length];
+                for (int i = 0; i < deepSnowWalkColliderRoots.Length; i++)
+                {
+                    if (deepSnowWalkColliderRoots[i] != null)
+                    {
+                        _cachedWalkColliders[i] = deepSnowWalkColliderRoots[i].GetComponent<Collider>();
+                    }
+                }
+            }
+
             ConfigureOcclusionCameraInitial();
             ApplyQualityTierInternal();
             UpdateTrackingAndOcclusion(true);
@@ -322,9 +359,35 @@ namespace VRCSnow
             globalSnowThickness = Mathf.Clamp(_syncedSnowThickness, 0f, 2f);
             deepSnowDepthMeters = Mathf.Clamp(_syncedDeepSnowDepth, 0f, 1.0f);
             deepSnowWalkMode = Mathf.Clamp(_syncedDeepSnowWalkMode, 0, 1);
+
+            // Late-joiner snap: on the very first remote sync packet, match the room's current snow state immediately!
+            if (!_hasInitialRemoteSync)
+            {
+                _hasInitialRemoteSync = true;
+                _currentSnow = targetSnowIntensity;
+                _currentDrift = targetDriftIntensity;
+                _currentWind = targetWindVelocity;
+                _currentTurbulence = targetTurbulence;
+                _currentSkyTint = targetSkyAmbientTint;
+                _currentSubsurface = targetSubsurfaceBoost;
+                _currentSnowCoverage = globalSnowCoverage;
+                _currentSnowThickness = globalSnowThickness;
+                _currentDeepSnowDepth = deepSnowDepthMeters;
+                if (!autoAccumulateFromSnowfall)
+                {
+                    _currentAccumulation = manualSnowAccumulation;
+                }
+                else
+                {
+                    _currentAccumulation = (targetSnowIntensity > 0.02f) ? Mathf.Clamp01(0.18f + targetSnowIntensity * 0.88f) : 0f;
+                }
+                ApplyDeepSnowSceneObjects();
+                ApplyParticleRates();
+                PushGlobalShaderUniforms();
+            }
         }
 
-        private void PublishNetworkState()
+        public void PublishNetworkState()
         {
             if (!syncWeatherOverNetwork || Networking.LocalPlayer == null) return;
 
@@ -349,6 +412,32 @@ namespace VRCSnow
             RequestSerialization();
         }
 
+        /// <summary>
+        /// Public zero-argument Udon entry point for Editor Play Mode / ClientSim proxy synchronization.
+        /// Call via GetBackingUdonBehaviour().SendCustomEvent("ApplySyncedEditorState") after CopyProxyToUdon().
+        /// </summary>
+        public void ApplySyncedEditorState()
+        {
+            if (cloudSkySyncMode == 2 && targetSnowIntensity > 0.001f)
+            {
+                // Keep manual Play Mode overrides unless user explicitly keeps Follow CloudSky
+            }
+            ApplyQualityTierInternal();
+            if (useOverheadOcclusion)
+            {
+                UpdateTrackingAndOcclusion(true);
+            }
+            else
+            {
+                if (occlusionDepthCamera != null) occlusionDepthCamera.enabled = false;
+                _cameraRenderedThisFrame = false;
+            }
+            ApplyDeepSnowSceneObjects();
+            ApplyParticleRates();
+            PushGlobalShaderUniforms();
+            PublishNetworkState();
+        }
+
         private void InitShaderPropertyIDs()
         {
             if (_idsInitialized) return;
@@ -361,6 +450,7 @@ namespace VRCSnow
             _idOccOrigin = VRCShader.PropertyToID("_UdonVRCSnow_OccOrigin");
             _idOccRange = VRCShader.PropertyToID("_UdonVRCSnow_OccRange");
             _idOccDepthTex = VRCShader.PropertyToID("_UdonVRCSnow_OccDepthTex");
+            _idOccDepthTexelSize = VRCShader.PropertyToID("_UdonVRCSnow_OccDepthTex_TexelSize");
             _idMaskPos0 = VRCShader.PropertyToID("_UdonVRCSnow_MaskPos0");
             _idMaskExt0 = VRCShader.PropertyToID("_UdonVRCSnow_MaskExt0");
             _idMaskPos1 = VRCShader.PropertyToID("_UdonVRCSnow_MaskPos1");
@@ -510,13 +600,23 @@ namespace VRCSnow
             Material sky = GetActiveSkyMaterial();
             if (sky == null) return;
 
-            bool isFullCloudSky = sky.HasProperty("_WeatherPrecip") && sky.HasProperty("_CloudCoverage");
-            bool isCloudSkyLite = !isFullCloudSky && sky.HasProperty("_Cloud25DFormTex") && sky.HasProperty("_CloudCoverage");
-            if (!isFullCloudSky && !isCloudSkyLite) return;
+            // Cache CloudSky HasProperty flags once per skybox material (zero per-frame HasProperty calls;
+            // keeps standard string setters because VRCShader.PropertyToID strictly requires _Udon* prefix!)
+            if (_cachedSkyCheckMat != sky)
+            {
+                _cachedSkyCheckMat = sky;
+                bool hasCov = sky.HasProperty("_CloudCoverage");
+                _skyIsFullCloudSky = hasCov && sky.HasProperty("_WeatherPrecip");
+                _skyIsCloudSkyLite = !_skyIsFullCloudSky && hasCov && sky.HasProperty("_Cloud25DFormTex");
+                _skyHasWind = sky.HasProperty("_Wind");
+                _skyHasSunColor = sky.HasProperty("_SunColor");
+                _skyHasCloudTint = sky.HasProperty("_CloudTint");
+            }
+            if (!_skyIsFullCloudSky && !_skyIsCloudSkyLite) return;
 
             if (cloudSkySyncMode == 2)
             {
-                if (isFullCloudSky && driveCloudSkySnowChannel)
+                if (_skyIsFullCloudSky && driveCloudSkySnowChannel)
                 {
                     Vector4 precip = sky.GetVector("_WeatherPrecip");
                     targetSnowIntensity = Mathf.Clamp01(precip.y > 0.001f ? precip.y : precip.x);
@@ -527,7 +627,7 @@ namespace VRCSnow
                     targetSnowIntensity = Mathf.Clamp01((cov - 5.5f) / 4.0f);
                 }
 
-                if (sky.HasProperty("_Wind"))
+                if (_skyHasWind)
                 {
                     Vector4 w = sky.GetVector("_Wind");
                     float groundSpd = Mathf.Clamp(w.z * 0.25f, 0.3f, 8.5f);
@@ -538,7 +638,7 @@ namespace VRCSnow
                         targetWindVelocity = new Vector3(dir.x * groundSpd, 0f, dir.y * groundSpd);
                     }
                 }
-                if (sky.HasProperty("_SunColor"))
+                if (_skyHasSunColor)
                 {
                     Color sc = sky.GetColor("_SunColor");
                     targetSkyAmbientTint = Color.Lerp(new Color(0.80f, 0.87f, 0.96f, 1f), sc, 0.30f);
@@ -550,29 +650,26 @@ namespace VRCSnow
                 {
                     _modifiedSkySnapshotMat = sky;
                     _hasSkySnapshot = true;
-                    if (sky.HasProperty("_Wind")) _origSkyWind = sky.GetVector("_Wind");
-                    if (sky.HasProperty("_CloudCoverage")) _origSkyCoverage = sky.GetFloat("_CloudCoverage");
-                    if (sky.HasProperty("_WeatherPrecip")) _origSkyPrecip = sky.GetVector("_WeatherPrecip");
-                    if (sky.HasProperty("_CloudTint")) _origSkyCloudTint = sky.GetColor("_CloudTint");
+                    if (_skyHasWind) _origSkyWind = sky.GetVector("_Wind");
+                    _origSkyCoverage = sky.GetFloat("_CloudCoverage");
+                    if (_skyIsFullCloudSky) _origSkyPrecip = sky.GetVector("_WeatherPrecip");
+                    if (_skyHasCloudTint) _origSkyCloudTint = sky.GetColor("_CloudTint");
                 }
 
                 float windMag = Mathf.Sqrt(_currentWind.x * _currentWind.x + _currentWind.z * _currentWind.z);
                 float wx = windMag > 0.05f ? (_currentWind.x / windMag) : 0.8f;
                 float wz = windMag > 0.05f ? (_currentWind.z / windMag) : 0.6f;
 
-                if (sky.HasProperty("_Wind"))
+                if (_skyHasWind)
                 {
                     sky.SetVector("_Wind", new Vector4(wx, wz, Mathf.Clamp(windMag * 2.8f, 2.0f, 34.0f), 0f));
                 }
-                if (sky.HasProperty("_CloudCoverage"))
-                {
-                    sky.SetFloat("_CloudCoverage", Mathf.Lerp(2.2f, 9.4f, _currentSnow));
-                }
-                if (sky.HasProperty("_CloudTint"))
+                sky.SetFloat("_CloudCoverage", Mathf.Lerp(2.2f, 9.4f, _currentSnow));
+                if (_skyHasCloudTint)
                 {
                     sky.SetColor("_CloudTint", Color.Lerp(new Color(0.98f, 0.99f, 1.0f, 1f), new Color(0.76f, 0.82f, 0.90f, 1f), _currentSnow));
                 }
-                if (isFullCloudSky && driveCloudSkySnowChannel)
+                if (_skyIsFullCloudSky && driveCloudSkySnowChannel)
                 {
                     Vector4 curP = sky.GetVector("_WeatherPrecip");
                     sky.SetVector("_WeatherPrecip", new Vector4(curP.x, _currentSnow, curP.z, Mathf.Clamp01(windMag / 7.5f)));
@@ -623,7 +720,7 @@ namespace VRCSnow
                 return;
             }
 
-            int res = Mathf.Max(32, occlusionResolution);
+            int res = (occlusionDepthTexture.width > 0) ? occlusionDepthTexture.width : Mathf.Max(32, occlusionResolution);
             float diameter = Mathf.Max(2f, occlusionOrthoSize * 2f);
             float texelSize = diameter / res;
 
@@ -714,7 +811,7 @@ namespace VRCSnow
                 for (int i = 0; i < count; i++)
                 {
                     VRCSnowMaskZone z = maskZones[i];
-                    if (z == null || !z.maskEnabled) continue;
+                    if (z == null || !z.maskEnabled || !z.gameObject.activeInHierarchy) continue;
                     Transform zt = z.transform;
                     Vector3 rel = worldPos - zt.position;
                     float yawRad = -zt.eulerAngles.y * Mathf.Deg2Rad;
@@ -828,10 +925,12 @@ namespace VRCSnow
                         slotIdx++;
                     }
                 }
-                if (slotIdx < 8)
+                if (slotIdx < 8 && horizSpeed < 0.35f)
                 {
                     Vector3 hips = player.GetBonePosition(HumanBodyBones.Hips);
-                    if ((hips - rootPos).sqrMagnitude < 2.2f && (hips.y - rootPos.y) < 0.42f)
+                    float eyeH = player.GetAvatarEyeHeightAsMeters();
+                    float seatThresh = (eyeH > 0.25f) ? Mathf.Clamp(eyeH * 0.26f, 0.14f, 0.44f) : 0.40f;
+                    if ((hips - rootPos).sqrMagnitude < 2.2f && (hips.y - rootPos.y) < seatThresh)
                     {
                         // Sentinel yaw 999f => circular seated snow impression
                         _stampSlots[slotIdx] = new Vector4(hips.x, 999f, hips.z, rad * 1.95f);
@@ -1012,23 +1111,44 @@ namespace VRCSnow
                 {
                     slotIdx = StampPlayerIntoSlots(_localPlayer, slotIdx, true);
 
-                    // Stamp nearest remote players inside our 24m snow footprint window (multiplayer!)
+                    // Stamp nearest moving remote players inside our snow footprint window (multiplayer!)
+                    // Uses per-player movement threshold + round-robin cursor so 3-4 stationary players never hog all 8 slots!
                     int totalPlayers = VRCPlayerApi.GetPlayerCount();
                     if (totalPlayers > 1 && slotIdx < 8)
                     {
                         VRCPlayerApi.GetPlayers(_playerCache);
                         float maxDistSq = (span * 0.55f) * (span * 0.55f);
                         int cap = Mathf.Min(totalPlayers, _playerCache.Length);
-                        for (int i = 0; i < cap && slotIdx < 8; i++)
+                        if (cap > 0)
                         {
-                            VRCPlayerApi other = _playerCache[i];
-                            if (!Utilities.IsValid(other) || other == _localPlayer) continue;
-                            Vector3 op = other.GetPosition();
-                            float dx = op.x - snapX;
-                            float dz = op.z - snapZ;
-                            if (dx * dx + dz * dz <= maxDistSq && Mathf.Abs(op.y - groundY) < 3.5f)
+                            int startIdx = _remoteStampRRCursor % cap;
+                            _remoteStampRRCursor = (startIdx + 1) % cap;
+                            for (int step = 0; step < cap && slotIdx < 8; step++)
                             {
-                                slotIdx = StampPlayerIntoSlots(other, slotIdx, false);
+                                int idx = (startIdx + step) % cap;
+                                VRCPlayerApi other = _playerCache[idx];
+                                if (!Utilities.IsValid(other) || other == _localPlayer) continue;
+                                Vector3 op = other.GetPosition();
+                                float dx = op.x - snapX;
+                                float dz = op.z - snapZ;
+                                if (dx * dx + dz * dz <= maxDistSq && Mathf.Abs(op.y - groundY) < 3.5f)
+                                {
+                                    int pid = other.playerId;
+                                    int bucket = Mathf.Abs(pid) % _remoteStampIds.Length;
+                                    bool known = (_remoteStampIds[bucket] == pid);
+                                    Vector3 prevP = _remoteLastStampPos[bucket];
+                                    float moveSq = (op.x - prevP.x) * (op.x - prevP.x) + (op.z - prevP.z) * (op.z - prevP.z);
+                                    if (!known || moveSq >= 0.01f)
+                                    {
+                                        int before = slotIdx;
+                                        slotIdx = StampPlayerIntoSlots(other, slotIdx, false);
+                                        if (slotIdx > before)
+                                        {
+                                            _remoteStampIds[bucket] = pid;
+                                            _remoteLastStampPos[bucket] = op;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1053,13 +1173,27 @@ namespace VRCSnow
             _trailOriginY = groundY;
             _trailOriginZ = snapZ;
 
-            // Natural footprint refill physics:
-            // - When NOT actively snowing (_currentSnow <= 0.04): footprints NEVER self-erase!
-            // - When actively snowing: wind-blown flakes softly round edges & slowly fill boot cavities.
-            float decay = (_currentSnow > 0.04f) ? (footprintRefillRate * dt * (_currentSnow * 1.05f)) : 0f;
+            // Natural footprint refill physics (fp16-safe quantized pulse!):
+            // At 90/144 FPS, per-frame decay (~5e-5) falls below fp16 ULP (4.88e-4), stalling refill in flat footprint centers.
+            // Accumulating until >= 0.0022f guarantees smooth, framerate-independent refill at ZERO extra VRAM!
+            float rawDecay = (_currentSnow > 0.04f) ? (footprintRefillRate * dt * (_currentSnow * 1.05f)) : 0f;
             if (effSnowAccum < 0.04f)
             {
-                decay = Mathf.Max(decay, 0.40f * dt);
+                rawDecay = Mathf.Max(rawDecay, 0.40f * dt);
+            }
+            float decay = 0f;
+            if (rawDecay > 0f)
+            {
+                _refillDecayAccum += rawDecay;
+                if (_refillDecayAccum >= 0.0022f)
+                {
+                    decay = Mathf.Min(_refillDecayAccum, 0.25f);
+                    _refillDecayAccum = 0f;
+                }
+            }
+            else
+            {
+                _refillDecayAccum = 0f;
             }
             float activeWeight = Mathf.Clamp01(effSnowAccum * 3.0f);
 
@@ -1157,6 +1291,9 @@ namespace VRCSnow
                     occlusionSurfaceBias,
                     occlusionVerticalSoftness));
                 VRCShader.SetGlobalTexture(_idOccDepthTex, occlusionDepthTexture);
+                float rtW = Mathf.Max(1f, (float)occlusionDepthTexture.width);
+                float rtH = Mathf.Max(1f, (float)occlusionDepthTexture.height);
+                VRCShader.SetGlobalVector(_idOccDepthTexelSize, new Vector4(1.0f / rtW, 1.0f / rtH, rtW, rtH));
             }
             else
             {
@@ -1166,6 +1303,11 @@ namespace VRCSnow
 
         private void OnDisable()
         {
+            if (occlusionDepthCamera != null)
+            {
+                occlusionDepthCamera.enabled = false;
+            }
+            _cameraRenderedThisFrame = false;
             if (_idsInitialized)
             {
                 VRCShader.SetGlobalVector(_idParams, Vector4.zero);
@@ -1204,6 +1346,11 @@ namespace VRCSnow
             bool autoAccum,
             float manualAccum)
         {
+            // Exit Follow-CloudSky mode when an explicit preset / API override is requested so it isn't overwritten next frame
+            if (cloudSkySyncMode == 2)
+            {
+                cloudSkySyncMode = 0;
+            }
             targetSnowIntensity = Mathf.Clamp01(snowIntensity);
             snowDensityMultiplier = Mathf.Clamp(densityMul, 0.2f, 6.0f);
             targetDriftIntensity = Mathf.Clamp01(driftIntensity);
@@ -1310,7 +1457,8 @@ namespace VRCSnow
             if (deepSnowWalkColliderRoots != null)
             {
                 bool enableWalkTop = (deepSnowWalkMode == 1 && d > 0.03f);
-                float colScaleY = Mathf.Max(0.02f, d);
+                // Snap walkable snow collider to target height immediately when enabled (avoids slow 2s creep trapping player feet)
+                float colScaleY = Mathf.Max(0.02f, Mathf.Clamp(deepSnowDepthMeters, 0f, 1.0f));
                 for (int i = 0; i < deepSnowWalkColliderRoots.Length; i++)
                 {
                     Transform t = deepSnowWalkColliderRoots[i];
@@ -1320,7 +1468,9 @@ namespace VRCSnow
                     {
                         t.localScale = new Vector3(sc.x, colScaleY, sc.z);
                     }
-                    Collider col = t.GetComponent<Collider>();
+                    Collider col = (_cachedWalkColliders != null && i < _cachedWalkColliders.Length)
+                        ? _cachedWalkColliders[i]
+                        : t.GetComponent<Collider>();
                     if (col != null && col.enabled != enableWalkTop)
                     {
                         col.enabled = enableWalkTop;

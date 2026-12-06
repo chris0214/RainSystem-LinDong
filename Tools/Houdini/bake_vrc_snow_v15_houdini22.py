@@ -543,6 +543,8 @@ v@uv = set(u * 0.48 + 0.5, v * 0.48 + 0.5, 0.0);
 
 def build_all_v15_houdini_meshes() -> None:
     print("[Houdini 22 v1.5.3] Building VDB-fused organic icicle curtains (3 variants), block snow cap & frozen ground puddle...")
+    if hou.isUIAvailable():
+        raise SystemExit("[VRCSnow] 请用独立 hython.exe 运行本脚本，切勿在 Houdini GUI 中运行（会清空当前打开的场景）。")
     hou.hipFile.clear(suppress_save_prompt=True)
     obj = hou.node("/obj")
 
@@ -1433,9 +1435,8 @@ if __name__ == "__main__":
             bake_ground_ice_textures(1024)
             bake_window_ice_crystal_textures(2048)
         elif not meshes_only:
-            bake_window_frost_2x2_atlas()
             bake_ground_ice_textures(1024)
             bake_window_ice_crystal_textures(2048)
             bake_powder_micro_normal(512)
             bake_chermain_glint_dictionary(256, 64)
-    print("[Houdini 22 v1.9.1] Houdini bake completed cleanly!")
+    print("[Houdini 22 v1.0.1] Houdini bake completed cleanly!")

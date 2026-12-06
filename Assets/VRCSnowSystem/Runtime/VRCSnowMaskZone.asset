@@ -154,8 +154,8 @@ MonoBehaviour:
       Data: 9|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: Half-extents in local units (multiplied by Transform lossyScale). Default
-        (1,1,1) means a 2x2x2m box at scale 1.
+      Data: Full box dimensions in local meters (multiplied by Transform lossyScale).
+        Default (4,3,4) means a 4x3x4m box at scale 1.
     - Name: 
       Entry: 8
       Data: 

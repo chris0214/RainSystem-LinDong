@@ -20,6 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
+        public const string ReleaseVersion = "v1.0.1";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -34,26 +35,56 @@ namespace VRCSnow.Editor
         public const string RoofSnowShedPrefabPath = PrefabDir + "/VRCSnowRoofSnowShed.prefab";
         public const string DeepSnowPackPrefabPath = PrefabDir + "/VRCSnowDeepSnowPack.prefab";
 
+        private static bool _resetExistingToDefaults;
+        private static readonly List<string> _missingShaders = new List<string>();
+
         [MenuItem("Tools/VRCSnow/一键生成核心资产与预制体", false, 5)]
         public static void BuildAllCoreAssetsMenu()
         {
-            BuildAllCoreAssets(true);
+            BuildAllCoreAssets(true, false);
         }
 
-        public static void BuildAllCoreAssets(bool showDialog)
+        [MenuItem("Tools/VRCSnow/重置默认材质与预制体（覆盖）", false, 6)]
+        public static void ResetAllCoreAssetsMenu()
         {
+            bool ok = EditorUtility.DisplayDialog(
+                "确认重置默认材质与预制体",
+                "此操作会将以下文件覆盖恢复为出厂默认值（无法 Ctrl+Z 撤销）：\n\n" +
+                "• Assets/VRCSnowSystem/Materials/*.mat\n" +
+                "• Assets/VRCSnowSystem/Presets/PolyHavenCC0/*.mat\n" +
+                "• Assets/VRCSnowSystem/Prefabs/VRCSnow*.prefab\n\n" +
+                "如果只是补全缺失资产，请改点「一键生成核心资产与预制体」。确定要覆盖重置吗？",
+                "确认覆盖重置", "取消");
+            if (!ok) return;
+            BuildAllCoreAssets(true, true);
+        }
+
+        public static void BuildAllCoreAssets(bool showDialog, bool resetToDefaults = false)
+        {
+            _resetExistingToDefaults = resetToDefaults;
+            _missingShaders.Clear();
+
             EnsureDir(TexDir);
             EnsureDir(MatDir);
             EnsureDir(PrefabDir);
             EnsureDir(PresetDir);
 
-            // 0. Ensure UdonSharpProgramAsset (.asset) files exist and compile cleanly for all 3 Runtime scripts
-            EnsureUdonProgramAssetsCompiled();
+            // 0. Ensure UdonSharpProgramAsset (.asset) files exist and compile cleanly before saving prefabs
+            if (!EnsureUdonProgramAssetsCompiled())
+            {
+                string msg = "[VRCSnow] 检测到 UdonSharp 脚本存在编译错误，已中止资产与预制体生成，请先修复 Console 中的报错。";
+                Debug.LogError(msg);
+                if (showDialog)
+                {
+                    EditorUtility.DisplayDialog("VRCSnow 生成中止", msg, "确定");
+                }
+                return;
+            }
 
             // 1. Ensure 3D volume texture asset exists (from baked bytes or procedural fallback)
             Texture3D volTex = EnsureVolumeNoise3D();
 
-            // 2. Ensure 512x512 Depth RenderTexture & Ping-Pong Avatar Footprint Trail RTs exist
+            // 2. Ensure 2048x2048 Depth RenderTexture & 1024x1024 Ping-Pong Avatar Footprint Trail RTs exist
             RenderTexture depthRT = EnsureDepthRenderTexture();
             RenderTexture fpTrailA = EnsureFootprintRenderTexture("RT_VRCSnow_FootprintA");
             RenderTexture fpTrailB = EnsureFootprintRenderTexture("RT_VRCSnow_FootprintB");
@@ -378,33 +409,43 @@ namespace VRCSnow.Editor
             BuildPolyHavenSnowPreset("M_VRCSnow_Preset_SnowCobblestone.mat", "T_PH_WetCobblestone", surfaceMasks, surfaceNormal, powderMicroN, glintDict, 0.22f, 0.0f, 0.84f, 0.28f);
             BuildPolyHavenSnowPreset("M_VRCSnow_Preset_SnowMetalPlate.mat", "T_PH_WetMetalPlate", surfaceMasks, surfaceNormal, powderMicroN, glintDict, 0.52f, 0.85f, 0.38f, 0.22f);
 
-            // 7. Build VRCSnowWeatherRig.prefab, VRCSnowMaskZone.prefab, VRCSnowNoSnowBlocker.prefab, VRCSnowRoofSnowShed.prefab & VRCSnowDeepSnowPack.prefab
-            BuildWeatherRigPrefab(
-                depthRT, fpTrailA, fpTrailB, matFpAccum,
-                volumeMesh, parallaxMesh, driftMesh,
-                matGpuSnow, matHero, matFootPuff, matParallax, matDrift, matFog);
-            BuildMaskZonePrefab();
-            BuildNoSnowBlockerPrefab(matNoSnowBlocker);
-            BuildRoofSnowShedPrefab(matRoofShedPowder, matRoofShedMist);
-            BuildDeepSnowPackPrefab(deepBlanketMesh, matDeepBlanket);
+            // 7. Build missing prefabs (or overwrite all when resetToDefaults == true so user prefab edits are never silently wiped!)
+            if (resetToDefaults || !File.Exists(RigPrefabPath))
+            {
+                BuildWeatherRigPrefab(
+                    depthRT, fpTrailA, fpTrailB, matFpAccum,
+                    volumeMesh, parallaxMesh, driftMesh,
+                    matGpuSnow, matHero, matFootPuff, matParallax, matDrift, matFog);
+            }
+            if (resetToDefaults || !File.Exists(MaskZonePrefabPath)) BuildMaskZonePrefab();
+            if (resetToDefaults || !File.Exists(NoSnowBlockerPrefabPath)) BuildNoSnowBlockerPrefab(matNoSnowBlocker);
+            if (resetToDefaults || !File.Exists(RoofSnowShedPrefabPath)) BuildRoofSnowShedPrefab(matRoofShedPowder, matRoofShedMist);
+            if (resetToDefaults || !File.Exists(DeepSnowPackPrefabPath)) BuildDeepSnowPackPrefab(deepBlanketMesh, matDeepBlanket);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log("[VRCSnow] Core meshes (72k blizzard + 1m deep snow blanket), 3D volume texture, 2048 Depth RT, v1.8 wet-glaze frosted glass, roof snow shedding, CC0 presets, and prefabs built cleanly.");
+            Debug.Log("[VRCSnow] Core assets (" + ReleaseVersion + ", resetToDefaults=" + resetToDefaults + ", missingShaders=" + _missingShaders.Count + ") built cleanly.");
             if (showDialog)
             {
+                string warnSummary = _missingShaders.Count > 0
+                    ? ("\n\n[注意] 以下 Shader 未找到，相关材质未新建：\n• " + string.Join("\n• ", _missingShaders))
+                    : "";
+                string modeNote = resetToDefaults
+                    ? "已按出厂默认值重置全部材质与预制体。"
+                    : "已补齐缺失的核心网格、贴图、材质与预制体（已有材质参数与预制体修改已完整保留）。";
                 EditorUtility.DisplayDialog(
-                    "VRCSnow v1.8 核心资产已生成",
-                    "已自动生成全部程序化雪景网格 (72k 双壳暴风雪盒 + 6 层雪幕 + 1米深雪毯)、64³ 3D 体积噪声、2048×2048 深度图与脚印缓冲、v1.8 高透湿冰折射+弯曲冰花窗、屋顶随机落雪粉、3D 折射冰凌、地面结冰材质、5 套 CC0 积雪预设，以及：\n\n" +
+                    "VRCSnow " + ReleaseVersion + " 核心资产已就绪",
+                    modeNote + "\n\n" +
                     "• " + RigPrefabPath + "\n" +
                     "• " + MaskZonePrefabPath + "\n" +
                     "• " + NoSnowBlockerPrefabPath + "\n" +
                     "• " + RoofSnowShedPrefabPath + "\n" +
-                    "• " + DeepSnowPackPrefabPath + "\n\n" +
+                    "• " + DeepSnowPackPrefabPath + warnSummary + "\n\n" +
                     "现在可直接拖入 VRCSnowWeatherRig.prefab，或打开 Tools -> VRCSnow -> 控制面板。",
                     "好的");
             }
+            _resetExistingToDefaults = false;
         }
 
         private static void EnsureDir(string path)
@@ -759,34 +800,65 @@ namespace VRCSnow.Editor
 
         private static Material CreateOrUpdateMaterial(string path, string shaderName, Action<Material> configure)
         {
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = (mat == null);
             Shader shader = Shader.Find(shaderName);
             if (shader == null)
             {
                 Debug.LogWarning("[VRCSnow] Shader not found yet: " + shaderName);
-                return null;
+                if (!_missingShaders.Contains(shaderName)) _missingShaders.Add(shaderName);
+                return mat; // Preserve existing material instead of nulling prefab references!
             }
 
-            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            bool isNew = (mat == null);
             if (isNew)
             {
                 mat = new Material(shader);
             }
-            else if (mat.shader != shader)
+            else if (mat.shader != shader && _resetExistingToDefaults)
             {
                 mat.shader = shader;
             }
 
-            if (configure != null)
+            if (configure != null && (isNew || _resetExistingToDefaults))
             {
                 configure(mat);
+            }
+            else if (!isNew && configure != null)
+            {
+                // Preserve all user-tuned floats/colors on existing materials; only fill any missing (null) texture slots!
+                Material temp = new Material(shader);
+                try
+                {
+                    configure(temp);
+                    int propCount = ShaderUtil.GetPropertyCount(shader);
+                    bool patchedTex = false;
+                    for (int p = 0; p < propCount; p++)
+                    {
+                        if (ShaderUtil.GetPropertyType(shader, p) != ShaderUtil.ShaderPropertyType.TexEnv) continue;
+                        string pname = ShaderUtil.GetPropertyName(shader, p);
+                        if (mat.HasProperty(pname) && mat.GetTexture(pname) == null)
+                        {
+                            Texture defTex = temp.GetTexture(pname);
+                            if (defTex != null)
+                            {
+                                mat.SetTexture(pname, defTex);
+                                patchedTex = true;
+                            }
+                        }
+                    }
+                    if (patchedTex) EditorUtility.SetDirty(mat);
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(temp);
+                }
             }
 
             if (isNew)
             {
                 AssetDatabase.CreateAsset(mat, path);
             }
-            else
+            else if (_resetExistingToDefaults)
             {
                 EditorUtility.SetDirty(mat);
             }
@@ -831,7 +903,7 @@ namespace VRCSnow.Editor
             });
         }
 
-        public static void EnsureUdonProgramAssetsCompiled()
+        public static bool EnsureUdonProgramAssetsCompiled()
         {
             string runtimeDir = RootDir + "/Runtime";
             string[] scriptNames =
@@ -889,6 +961,7 @@ namespace VRCSnow.Editor
             UdonSharpCompilerV1.CompileSync(new UdonSharpCompileOptions { IsEditorBuild = true });
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+            return !UdonSharpProgramAsset.AnyUdonSharpScriptHasError();
         }
 
         internal static T AttachUdonComponent<T>(GameObject go) where T : UdonSharpBehaviour

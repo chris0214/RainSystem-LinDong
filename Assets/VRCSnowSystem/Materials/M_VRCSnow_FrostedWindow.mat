@@ -24,28 +24,12 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
-    - _FrostDLATex:
-        m_Texture: {fileID: 2800000, guid: d421357a978f5aa40b471a29851ab728, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
-    - _FrostMaskTex:
-        m_Texture: {fileID: 2800000, guid: 0a90ee42711f2224e8c9567c33f331a6, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
-    - _FrostNormalTex:
-        m_Texture: {fileID: 2800000, guid: c422724d95953ff41a7614636eeb1ee7, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
     - _IceMasksTex:
         m_Texture: {fileID: 2800000, guid: 50a8b111b41325e469ab0957a136cafc, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _IceNormalTex:
         m_Texture: {fileID: 2800000, guid: 1323810e19adafb47a76078bb694497f, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
-    - _SnowGlintDictTex:
-        m_Texture: {fileID: 2800000, guid: 278cc279873772d49b8ed1021381bcc6, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []

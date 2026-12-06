@@ -108,13 +108,15 @@ namespace VRCSnow.Editor
                 if (!isTerrain) DrawProp(materialEditor, props, "_EnableVertexSink", "开启 3D 顶点凹陷（仅用于高密雪地网格）");
                 DrawProp(materialEditor, props, "_FootprintSinkDepth", "3D 脚印下陷深度 (m)");
                 DrawProp(materialEditor, props, "_FootprintRimHeight", "脚印外圈挤雪隆起 (m)");
+                DrawProp(materialEditor, props, "_DeepSnowLiftMul", "1 米特厚物理深雪抬升倍率");
+                DrawProp(materialEditor, props, "_HideBelowGround", "室内/屋檐下自动沉入地板隐藏");
                 DrawProp(materialEditor, props, "_TessFactor", "DX11 自适应脚印曲面细分倍率 (1~8x)");
                 DrawProp(materialEditor, props, "_TessMaxDist", "曲面细分生效距离 (m)");
                 EditorGUILayout.EndVertical();
             }
 
             // 4. Snow Core Textures & Fallback
-            if (VRCSnowEditorUI.DrawSectionHeader("SnowMaps", "雪效公用贴图与离线预览", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("SnowMaps", "雪效公用贴图、渲染队列与离线预览", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawTexLine(materialEditor, props, "_SnowMaskTex", "积雪遮罩打包图 (RGBA)");
@@ -123,6 +125,8 @@ namespace VRCSnow.Editor
                 DrawTexLine(materialEditor, props, "_SnowGlintDictTex", "Chermain 2020 星闪字典");
                 VRCSnowEditorUI.DrawDivider();
                 DrawProp(materialEditor, props, "_FallbackSnow", "无主控时预览积雪量");
+                materialEditor.EnableInstancingField();
+                materialEditor.RenderQueueField();
                 EditorGUILayout.EndVertical();
             }
 
@@ -162,10 +166,11 @@ namespace VRCSnow.Editor
             Texture2D powdTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SnowPowderPath);
             Texture2D glntTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SnowGlintPath);
             Undo.RecordObject(mat, "Auto-Fill VRCSnow Textures");
-            if (maskTex != null && mat.HasProperty("_SnowMaskTex")) mat.SetTexture("_SnowMaskTex", maskTex);
-            if (normTex != null && mat.HasProperty("_SnowNormalTex")) mat.SetTexture("_SnowNormalTex", normTex);
-            if (powdTex != null && mat.HasProperty("_SnowPowderNormalTex")) mat.SetTexture("_SnowPowderNormalTex", powdTex);
-            if (glntTex != null && mat.HasProperty("_SnowGlintDictTex")) mat.SetTexture("_SnowGlintDictTex", glntTex);
+            // Only fill missing (null) texture slots so user-customized snow textures are never overwritten!
+            if (maskTex != null && mat.HasProperty("_SnowMaskTex") && mat.GetTexture("_SnowMaskTex") == null) mat.SetTexture("_SnowMaskTex", maskTex);
+            if (normTex != null && mat.HasProperty("_SnowNormalTex") && mat.GetTexture("_SnowNormalTex") == null) mat.SetTexture("_SnowNormalTex", normTex);
+            if (powdTex != null && mat.HasProperty("_SnowPowderNormalTex") && mat.GetTexture("_SnowPowderNormalTex") == null) mat.SetTexture("_SnowPowderNormalTex", powdTex);
+            if (glntTex != null && mat.HasProperty("_SnowGlintDictTex") && mat.GetTexture("_SnowGlintDictTex") == null) mat.SetTexture("_SnowGlintDictTex", glntTex);
             EditorUtility.SetDirty(mat);
         }
 

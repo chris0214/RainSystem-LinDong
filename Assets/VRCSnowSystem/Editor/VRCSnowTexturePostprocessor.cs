@@ -11,11 +11,44 @@ namespace VRCSnow.Editor
     /// </summary>
     public class VRCSnowTexturePostprocessor : AssetPostprocessor
     {
+        public override uint GetVersion() => 2;
+
         private void OnPreprocessTexture()
         {
             if (string.IsNullOrEmpty(assetPath)) return;
             TextureImporter importer = assetImporter as TextureImporter;
             if (importer == null) return;
+
+            // Strict mathematical lookup tables MUST stay uncompressed linear to avoid breaking raymarch blue-noise & Chermain glints!
+            if (assetPath.EndsWith("T_VRCSnow_BlueNoise64.png"))
+            {
+                importer.textureType = TextureImporterType.Default;
+                importer.sRGBTexture = false;
+                importer.alphaSource = TextureImporterAlphaSource.FromInput;
+                importer.alphaIsTransparency = false;
+                importer.mipmapEnabled = false;
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.filterMode = FilterMode.Point;
+                importer.maxTextureSize = 64;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                return;
+            }
+            if (assetPath.EndsWith("T_VRCSnow_GlintDict.png"))
+            {
+                importer.textureType = TextureImporterType.Default;
+                importer.sRGBTexture = false;
+                importer.alphaSource = TextureImporterAlphaSource.FromInput;
+                importer.alphaIsTransparency = false;
+                importer.mipmapEnabled = false;
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.maxTextureSize = 512;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                return;
+            }
+
+            // For regular art/mask/normal textures, apply smart defaults ONLY on first import so user custom texture sizes are preserved!
+            if (!importer.importSettingsMissing) return;
 
             if (assetPath.EndsWith("T_VRCSnow_FlakeAtlas.png") ||
                 assetPath.EndsWith("T_VRCSnow_BokehAtlas.png"))
@@ -28,45 +61,6 @@ namespace VRCSnow.Editor
                 importer.wrapMode = TextureWrapMode.Clamp;
                 importer.filterMode = FilterMode.Trilinear;
                 importer.maxTextureSize = 1024;
-                importer.textureCompression = TextureImporterCompression.CompressedHQ;
-            }
-            else if (assetPath.EndsWith("T_VRCSnow_BlueNoise64.png"))
-            {
-                // Spectral Blue Noise MUST remain uncompressed Point-sampled linear RGBA32 to preserve blue-noise spectrum!
-                importer.textureType = TextureImporterType.Default;
-                importer.sRGBTexture = false;
-                importer.alphaSource = TextureImporterAlphaSource.FromInput;
-                importer.alphaIsTransparency = false;
-                importer.mipmapEnabled = false;
-                importer.wrapMode = TextureWrapMode.Repeat;
-                importer.filterMode = FilterMode.Point;
-                importer.maxTextureSize = 64;
-                importer.textureCompression = TextureImporterCompression.Uncompressed;
-            }
-            else if (assetPath.EndsWith("T_VRCSnow_GlintDict.png"))
-            {
-                // Chermain et al. (2020) 1D marginal glint BRDF dictionary MUST stay uncompressed linear bilinear!
-                importer.textureType = TextureImporterType.Default;
-                importer.sRGBTexture = false;
-                importer.alphaSource = TextureImporterAlphaSource.FromInput;
-                importer.alphaIsTransparency = false;
-                importer.mipmapEnabled = false;
-                importer.wrapMode = TextureWrapMode.Clamp;
-                importer.filterMode = FilterMode.Bilinear;
-                importer.maxTextureSize = 512;
-                importer.textureCompression = TextureImporterCompression.Uncompressed;
-            }
-            else if (assetPath.EndsWith("T_VRCSnow_WindowFrost_DLA.png"))
-            {
-                importer.textureType = TextureImporterType.Default;
-                importer.sRGBTexture = false;
-                importer.alphaSource = TextureImporterAlphaSource.FromInput;
-                importer.alphaIsTransparency = false;
-                importer.mipmapEnabled = true;
-                importer.wrapMode = TextureWrapMode.Clamp;
-                importer.filterMode = FilterMode.Trilinear;
-                importer.anisoLevel = 8;
-                importer.maxTextureSize = 2048;
                 importer.textureCompression = TextureImporterCompression.CompressedHQ;
             }
             else if (assetPath.EndsWith("T_VRCSnow_WindowIce_Masks.png"))
@@ -85,7 +79,6 @@ namespace VRCSnow.Editor
             }
             else if (assetPath.EndsWith("T_VRCSnow_SurfaceMasks.png") ||
                      assetPath.EndsWith("T_VRCSnow_DriftCloud.png") ||
-                     assetPath.EndsWith("T_VRCSnow_WindowFrost_Mask.png") ||
                      assetPath.EndsWith("T_VRCSnow_GroundIce_Masks.png"))
             {
                 importer.textureType = TextureImporterType.Default;
@@ -97,18 +90,6 @@ namespace VRCSnow.Editor
                 importer.filterMode = FilterMode.Trilinear;
                 importer.anisoLevel = 8;
                 importer.maxTextureSize = 1024;
-                importer.textureCompression = TextureImporterCompression.CompressedHQ;
-            }
-            else if (assetPath.EndsWith("T_VRCSnow_WindowFrost_N.png"))
-            {
-                // 2x2 Window Frost Normal Atlas MUST use Clamp wrap mode so mip-3.4 macro refraction never wraps across borders!
-                importer.textureType = TextureImporterType.NormalMap;
-                importer.sRGBTexture = false;
-                importer.mipmapEnabled = true;
-                importer.wrapMode = TextureWrapMode.Clamp;
-                importer.filterMode = FilterMode.Trilinear;
-                importer.anisoLevel = 8;
-                importer.maxTextureSize = 2048;
                 importer.textureCompression = TextureImporterCompression.CompressedHQ;
             }
             else if (assetPath.EndsWith("T_VRCSnow_SurfaceNormal.png") ||
@@ -207,7 +188,6 @@ namespace VRCSnow.Editor
                 EditorUtility.SetDirty(tex);
             }
 
-            AssetDatabase.SaveAssets();
             return tex;
         }
     }

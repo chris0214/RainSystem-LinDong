@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using UdonSharpEditor;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace VRCSnow.Editor
@@ -47,13 +48,13 @@ namespace VRCSnow.Editor
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "核心资产与预制体 (v1.0.0)",
+                    Title = "核心资产与预制体 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
                     Status = VRCSnowEditorUI.StatusKind.Error,
-                    Detail = "检测到缺少核心程序化雪景网格、脚印缓冲、蓝噪声、星闪字典或 2048px 冰晶贴图，请一键构建。",
-                    FixButtonLabel = "一键生成资产",
+                    Detail = "检测到缺少核心程序化雪景网格、脚印缓冲、蓝噪声、星闪字典或 2048px 冰晶贴图，请一键补齐（不会覆盖已有调参）。",
+                    FixButtonLabel = "一键补齐缺失资产",
                     FixAction = () =>
                     {
-                        VRCSnowAssetBuilder.BuildAllCoreAssets(false);
+                        VRCSnowAssetBuilder.BuildAllCoreAssets(false, false);
                         RunScan();
                     }
                 });
@@ -62,7 +63,7 @@ namespace VRCSnow.Editor
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "核心资产与预制体 (v1.0.0)",
+                    Title = "核心资产与预制体 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
                     Status = VRCSnowEditorUI.StatusKind.Ok,
                     Detail = "已就绪（72k 双壳暴风雪盒、6 层视差雪幕、1 米物理深雪毯、屋顶落雪粉、2048² 深度图、1024² 脚印缓冲、星闪字典、地面结冰与 2048px 高清窗冰贴图完整）。"
                 });
@@ -116,7 +117,11 @@ namespace VRCSnow.Editor
                 if (lights[i].type == LightType.Directional && lights[i].enabled && lights[i].gameObject.activeInHierarchy)
                 {
                     if (primaryDir == null || lights[i].intensity > primaryDir.intensity) primaryDir = lights[i];
-                    if (lights[i].shadows != LightShadows.None) hasDepthLight = true;
+                    // Baked-only directional lights do NOT activate _CameraDepthTexture in VRChat Built-in RP (P2-4)
+                    if (lights[i].lightmapBakeType != LightmapBakeType.Baked && lights[i].shadows != LightShadows.None)
+                    {
+                        hasDepthLight = true;
+                    }
                 }
             }
 
@@ -171,11 +176,23 @@ namespace VRCSnow.Editor
                         FixButtonLabel = "一键修正分层",
                         FixAction = () =>
                         {
-                            if (ctrl.gpuSnowVolumeRenderer != null) ctrl.gpuSnowVolumeRenderer.gameObject.layer = 1;
-                            if (ctrl.parallaxSnowShellsRenderer != null) ctrl.parallaxSnowShellsRenderer.gameObject.layer = 1;
-                            if (ctrl.driftingSnowRenderer != null) ctrl.driftingSnowRenderer.gameObject.layer = 1;
-                            if (ctrl.volumetricSnowFogRenderer != null) ctrl.volumetricSnowFogRenderer.gameObject.layer = 1;
-                            if (ctrl.footSnowPuffParticles != null) ctrl.footSnowPuffParticles.gameObject.layer = 1;
+                            GameObject[] targets =
+                            {
+                                ctrl.gpuSnowVolumeRenderer != null ? ctrl.gpuSnowVolumeRenderer.gameObject : null,
+                                ctrl.parallaxSnowShellsRenderer != null ? ctrl.parallaxSnowShellsRenderer.gameObject : null,
+                                ctrl.driftingSnowRenderer != null ? ctrl.driftingSnowRenderer.gameObject : null,
+                                ctrl.volumetricSnowFogRenderer != null ? ctrl.volumetricSnowFogRenderer.gameObject : null,
+                                ctrl.footSnowPuffParticles != null ? ctrl.footSnowPuffParticles.gameObject : null
+                            };
+                            for (int k = 0; k < targets.Length; k++)
+                            {
+                                GameObject go = targets[k];
+                                if (go == null) continue;
+                                Undo.RecordObject(go, "VRCSnow Fix Layer");
+                                go.layer = 1;
+                                PrefabUtility.RecordPrefabInstancePropertyModifications(go);
+                                EditorSceneManager.MarkSceneDirty(go.scene);
+                            }
                             RunScan();
                         }
                     });
@@ -229,6 +246,42 @@ namespace VRCSnow.Editor
                         }
                     });
                 }
+
+                // 6. Unity Terrain compatibility check (P2-13 / P2-15: Draw Instanced & >4 splat layers)
+                Terrain[] terrains = UnityEngine.Object.FindObjectsOfType<Terrain>();
+                for (int t = 0; t < terrains.Length; t++)
+                {
+                    Terrain ter = terrains[t];
+                    if (ter == null || ter.materialTemplate == null || ter.materialTemplate.shader == null) continue;
+                    if (ter.materialTemplate.shader.name != "VRCSnow/Terrain/LitSnowTerrain") continue;
+                    if (ter.drawInstanced)
+                    {
+                        Terrain captured = ter;
+                        _checks.Add(new CheckItem
+                        {
+                            Title = "地形 Draw Instanced 兼容性",
+                            Status = VRCSnowEditorUI.StatusKind.Warning,
+                            Detail = "地形 " + ter.name + " 开启了 Draw Instanced，LitSnowTerrain 需要关闭该选项以正确渲染积雪与脚印。",
+                            FixButtonLabel = "一键关闭 Instanced",
+                            FixAction = () =>
+                            {
+                                Undo.RecordObject(captured, "Disable Terrain Draw Instanced");
+                                captured.drawInstanced = false;
+                                EditorSceneManager.MarkSceneDirty(captured.gameObject.scene);
+                                RunScan();
+                            }
+                        });
+                    }
+                    if (ter.terrainData != null && ter.terrainData.terrainLayers != null && ter.terrainData.terrainLayers.Length > 4)
+                    {
+                        _checks.Add(new CheckItem
+                        {
+                            Title = "地形图层数超限 (>4 层)",
+                            Status = VRCSnowEditorUI.StatusKind.Warning,
+                            Detail = "地形 " + ter.name + " 使用了 " + ter.terrainData.terrainLayers.Length + " 个图层；LitSnowTerrain 针对前 4 层优化，第 5 层起会由 AddPass 绘制且不含动态雪层。"
+                        });
+                    }
+                }
             }
         }
 
@@ -261,7 +314,7 @@ namespace VRCSnow.Editor
                     if (GUILayout.Button(item.FixButtonLabel, EditorStyles.miniButton, GUILayout.Width(138f)))
                     {
                         item.FixAction();
-                        break;
+                        GUIUtility.ExitGUI();
                     }
                 }
                 EditorGUILayout.EndHorizontal();
@@ -304,10 +357,13 @@ namespace VRCSnow.Editor
             {
                 return true;
             }
-            // Exclude deprecated legacy fern-frost textures no longer referenced by v1.0.0 release
-            if (assetPath.EndsWith("T_VRCSnow_WindowFrost_DLA.png", StringComparison.OrdinalIgnoreCase)
-                || assetPath.EndsWith("T_VRCSnow_WindowFrost_Mask.png", StringComparison.OrdinalIgnoreCase)
-                || assetPath.EndsWith("T_VRCSnow_WindowFrost_N.png", StringComparison.OrdinalIgnoreCase))
+            if (!includeDemo && assetPath.StartsWith(VRCSnowAssetBuilder.PrefabDir + "/GeneratedEaves", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            // Exclude deprecated legacy fern-frost textures & Demo-only heavy snowbed mesh
+            if (assetPath.IndexOf("T_VRCSnow_WindowFrost_", StringComparison.OrdinalIgnoreCase) >= 0
+                || assetPath.EndsWith("SM_VRCSnow_CourtyardSnowBed.obj", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -349,8 +405,8 @@ namespace VRCSnow.Editor
                 return;
             }
             string defaultName = includeDemo
-                ? "VRCSnowSystem-v1.0.0-PCVR-FullDemo.unitypackage"
-                : "VRCSnowSystem-v1.0.0-PCVR-Core.unitypackage";
+                ? "VRCSnowSystem-" + VRCSnowAssetBuilder.ReleaseVersion + "-PCVR-FullDemo.unitypackage"
+                : "VRCSnowSystem-" + VRCSnowAssetBuilder.ReleaseVersion + "-PCVR-Core.unitypackage";
             string savePath = EditorUtility.SaveFilePanel("导出 VRCSnowSystem 发行包", "", defaultName, "unitypackage");
             if (string.IsNullOrEmpty(savePath)) return;
 

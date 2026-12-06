@@ -76,7 +76,7 @@ namespace VRCSnow.Editor
 
         private void DrawWeatherTab()
         {
-            VRCSnowWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+            VRCSnowWeatherController ctrl = VRCSnowSceneViewPreview.GetCachedController();
             if (ctrl == null)
             {
                 EditorGUILayout.HelpBox("当前场景中尚未找到 VRCSnowWeatherRig。请先切到「体检与导出」一键生成并拖入主控。", MessageType.Warning);
@@ -120,21 +120,15 @@ namespace VRCSnow.Editor
             int newQ = GUILayout.Toolbar(ctrl.qualityTier, QualityLabels);
             if (newQ != ctrl.qualityTier)
             {
-                Undo.RecordObject(ctrl, "VRCSnow Quality Tier");
-                if (Application.isPlaying) ctrl.SetQualityTier(newQ);
-                else
-                {
-                    ctrl.qualityTier = newQ;
-                    EditorUtility.SetDirty(ctrl);
-                    UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
-                    VRCSnowSceneViewPreview.MarkDirty();
-                }
+                VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "VRCSnow Quality Tier", c => c.qualityTier = newQ);
             }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
-            VRCSnowSceneViewPreview.LivePreviewEnabled = EditorGUILayout.ToggleLeft("Scene 视图实时预览", VRCSnowSceneViewPreview.LivePreviewEnabled, GUILayout.Width(140f));
-            VRCSnowSceneViewPreview.QuickHudVisible = EditorGUILayout.ToggleLeft("左下角快捷条", VRCSnowSceneViewPreview.QuickHudVisible, GUILayout.Width(100f));
+            bool nextLive = EditorGUILayout.ToggleLeft("Scene 视图实时预览", VRCSnowSceneViewPreview.LivePreviewEnabled, GUILayout.Width(140f));
+            if (nextLive != VRCSnowSceneViewPreview.LivePreviewEnabled) VRCSnowSceneViewPreview.LivePreviewEnabled = nextLive;
+            bool nextHud = EditorGUILayout.ToggleLeft("左下角快捷条", VRCSnowSceneViewPreview.QuickHudVisible, GUILayout.Width(100f));
+            if (nextHud != VRCSnowSceneViewPreview.QuickHudVisible) VRCSnowSceneViewPreview.QuickHudVisible = nextHud;
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("打开测试场景", EditorStyles.miniButton, GUILayout.Width(88f)))
             {
@@ -237,19 +231,7 @@ namespace VRCSnow.Editor
             {
                 if (Application.isPlaying)
                 {
-                    ctrl.SetWeatherState(
-                        ctrl.targetSnowIntensity,
-                        ctrl.snowDensityMultiplier,
-                        ctrl.targetDriftIntensity,
-                        ctrl.targetWindVelocity,
-                        ctrl.targetTurbulence,
-                        ctrl.targetSkyAmbientTint,
-                        ctrl.targetSubsurfaceBoost,
-                        ctrl.autoAccumulateFromSnowfall,
-                        ctrl.manualSnowAccumulation);
-                    ctrl.SetSnowCoverageAndThickness(ctrl.globalSnowCoverage, ctrl.globalSnowThickness);
-                    ctrl.SetDeepSnowSettings(ctrl.deepSnowDepthMeters, ctrl.deepSnowWalkMode);
-                    ctrl.SetRoofOcclusionEnabled(ctrl.useOverheadOcclusion);
+                    VRCSnowEditorPresets.SyncProxyToRunningUdon(ctrl);
                 }
                 else
                 {
@@ -356,7 +338,7 @@ namespace VRCSnow.Editor
 
         private void DrawMaterialsAndMasksTab()
         {
-            VRCSnowWeatherController ctrl = UnityEngine.Object.FindObjectOfType<VRCSnowWeatherController>();
+            VRCSnowWeatherController ctrl = VRCSnowSceneViewPreview.GetCachedController();
 
             // 0. VRCRain v1.4.0 Style Invisible Anti-Snow Air-Wall Blockers (Unlimited Count, Zero Shadows!)
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
@@ -367,12 +349,16 @@ namespace VRCSnow.Editor
             {
                 CreateNoSnowBlockerMenu();
             }
-            VRCSnowSceneViewPreview.ShowBlockersInEditor = GUILayout.Toggle(
+            bool nextBlockers = GUILayout.Toggle(
                 VRCSnowSceneViewPreview.ShowBlockersInEditor,
                 "Scene 显示空气墙",
                 EditorStyles.miniButton,
                 GUILayout.Width(112f),
                 GUILayout.Height(24f));
+            if (nextBlockers != VRCSnowSceneViewPreview.ShowBlockersInEditor)
+            {
+                VRCSnowSceneViewPreview.ShowBlockersInEditor = nextBlockers;
+            }
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
 
@@ -629,8 +615,20 @@ namespace VRCSnow.Editor
             }
             if (sourceMat == null) return;
             float cur = sourceMat.GetFloat(prop);
+            bool hasMixed = false;
+            for (int i = 0; i < mats.Count; i++)
+            {
+                if (mats[i] != null && mats[i].HasProperty(prop) && !Mathf.Approximately(mats[i].GetFloat(prop), cur))
+                {
+                    hasMixed = true;
+                    break;
+                }
+            }
+            bool prevMixed = EditorGUI.showMixedValue;
+            EditorGUI.showMixedValue = hasMixed;
             EditorGUI.BeginChangeCheck();
             float next = EditorGUILayout.Slider(label, cur, min, max);
+            EditorGUI.showMixedValue = prevMixed;
             if (EditorGUI.EndChangeCheck())
             {
                 for (int i = 0; i < mats.Count; i++)

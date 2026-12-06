@@ -363,6 +363,8 @@ def bake_all() -> None:
         f.write(vol.tobytes())
 
     if hou is not None:
+        if hou.isUIAvailable():
+            raise SystemExit("[VRCSnow] 请用独立 hython.exe 运行本脚本，切勿在 Houdini GUI 中运行（会清空当前打开的场景）。")
         hou.hipFile.clear(suppress_save_prompt=True)
         obj = hou.node("/obj")
         geo = obj.createNode("geo", "VRCSnow_BakerPreview")

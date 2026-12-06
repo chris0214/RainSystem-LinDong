@@ -248,7 +248,11 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
                 float nearSpan = max(0.0, nearEnd - startDist);
 
                 const int MAX_STEPS = 28;
-                int activeSteps = (qTier >= 0.5) ? 16 : MAX_STEPS;
+                #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_SINGLE_PASS_STEREO)
+                    int activeSteps = (qTier >= 0.5) ? 14 : 20;
+                #else
+                    int activeSteps = (qTier >= 0.5) ? 16 : MAX_STEPS;
+                #endif
                 float invSteps = 1.0 / (float)activeSteps;
 
                 // True 64x64 Void-and-Cluster Spectral Blue Noise dither (breaks banding cleanly without stipple dots!)

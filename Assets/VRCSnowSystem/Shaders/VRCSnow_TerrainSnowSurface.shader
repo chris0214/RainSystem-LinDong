@@ -74,16 +74,24 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
         LOD 250
 
         CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows vertex:vert
+        #pragma surface surf Standard fullforwardshadows vertex:vert addshadow
         #pragma target 3.5
         #pragma multi_compile_instancing
 
         #include "UnityCG.cginc"
         #include "Includes/VRCSnow_SurfaceAccumulation.cginc"
 
+        // Share _Splat0 sampler across _Splat1..3 & _Normal0..3 -> keeps explicit D3D11 samplers at 6 / 16
+        // so even Lightmap + Shadowmask + Realtime GI variants NEVER hit the 16-sampler hard cap!
         sampler2D _Control;
-        sampler2D _Splat0, _Splat1, _Splat2, _Splat3;
-        sampler2D _Normal0, _Normal1, _Normal2, _Normal3;
+        UNITY_DECLARE_TEX2D(_Splat0);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Splat1);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Splat2);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Splat3);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Normal0);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Normal1);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Normal2);
+        UNITY_DECLARE_TEX2D_NOSAMPLER(_Normal3);
         half _Metallic0, _Metallic1, _Metallic2, _Metallic3;
         half _Smoothness0, _Smoothness1, _Smoothness2, _Smoothness3;
         half _NormalScale0, _NormalScale1, _NormalScale2, _NormalScale3;
@@ -178,20 +186,22 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
             half weight = dot(splatCtrl, half4(1.0, 1.0, 1.0, 1.0));
             splatCtrl /= max(weight, 1e-4);
 
-            half4 c0 = tex2D(_Splat0, IN.uv_Splat0);
-            half4 c1 = tex2D(_Splat1, IN.uv_Splat1);
-            half4 c2 = tex2D(_Splat2, IN.uv_Splat2);
-            half4 c3 = tex2D(_Splat3, IN.uv_Splat3);
+            half4 c0 = UNITY_SAMPLE_TEX2D(_Splat0, IN.uv_Splat0);
+            half4 c1 = UNITY_SAMPLE_TEX2D_SAMPLER(_Splat1, _Splat0, IN.uv_Splat1);
+            half4 c2 = UNITY_SAMPLE_TEX2D_SAMPLER(_Splat2, _Splat0, IN.uv_Splat2);
+            half4 c3 = UNITY_SAMPLE_TEX2D_SAMPLER(_Splat3, _Splat0, IN.uv_Splat3);
 
             half3 albedo = splatCtrl.r * c0.rgb + splatCtrl.g * c1.rgb + splatCtrl.b * c2.rgb + splatCtrl.a * c3.rgb;
             half metallic = dot(splatCtrl, half4(_Metallic0, _Metallic1, _Metallic2, _Metallic3));
             half smoothness = dot(splatCtrl, half4(_Smoothness0, _Smoothness1, _Smoothness2, _Smoothness3));
 
-            half3 n0 = UnpackScaleNormal(tex2D(_Normal0, IN.uv_Splat0), _NormalScale0);
-            half3 n1 = UnpackScaleNormal(tex2D(_Normal1, IN.uv_Splat1), _NormalScale1);
-            half3 n2 = UnpackScaleNormal(tex2D(_Normal2, IN.uv_Splat2), _NormalScale2);
-            half3 n3 = UnpackScaleNormal(tex2D(_Normal3, IN.uv_Splat3), _NormalScale3);
-            half3 tangentNormal = normalize(splatCtrl.r * n0 + splatCtrl.g * n1 + splatCtrl.b * n2 + splatCtrl.a * n3);
+            half3 n0 = UnpackScaleNormal(UNITY_SAMPLE_TEX2D_SAMPLER(_Normal0, _Splat0, IN.uv_Splat0), _NormalScale0);
+            half3 n1 = UnpackScaleNormal(UNITY_SAMPLE_TEX2D_SAMPLER(_Normal1, _Splat0, IN.uv_Splat1), _NormalScale1);
+            half3 n2 = UnpackScaleNormal(UNITY_SAMPLE_TEX2D_SAMPLER(_Normal2, _Splat0, IN.uv_Splat2), _NormalScale2);
+            half3 n3 = UnpackScaleNormal(UNITY_SAMPLE_TEX2D_SAMPLER(_Normal3, _Splat0, IN.uv_Splat3), _NormalScale3);
+            half3 mixedNormal = splatCtrl.r * n0 + splatCtrl.g * n1 + splatCtrl.b * n2 + splatCtrl.a * n3;
+            mixedNormal.z += 1e-5h;
+            half3 tangentNormal = normalize(mixedNormal);
 
             float3 geomWorldNormal  = normalize(WorldNormalVector(IN, float3(0.0, 0.0, 1.0)));
             float3 geomWorldTangent = normalize(WorldNormalVector(IN, float3(1.0, 0.0, 0.0)));
@@ -239,8 +249,10 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
             sIn.glimmerThreshold = _GlimmerThreshold;
             sIn.footprintStrength = _FootprintStrength;
 
-            half3 snowEmissive;
+            half3 snowEmissive = half3(0.0, 0.0, 0.0);
+            #if !defined(UNITY_PASS_META)
             VRCSnow_ApplyWorldSnow(sIn, albedo, tangentNormal, metallic, smoothness, snowEmissive);
+            #endif
 
             o.Albedo = albedo;
             o.Normal = tangentNormal;

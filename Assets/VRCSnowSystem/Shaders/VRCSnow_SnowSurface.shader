@@ -129,12 +129,13 @@ Shader "VRCSnow/Surface/LitSnowSurface"
                     float dispY = (rim * _FootprintRimHeight - pit * _FootprintSinkDepth) * accum * upW * saturate(_FootprintStrength);
                     if (abs(dispY) > 1e-4)
                     {
-                        float origY = v.vertex.y;
-                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, dispY, 0.0));
-                        // Hard floor-safe clamp: snow vertices can NEVER sink below +2.4cm above floor (ZERO poke-through!)
-                        float safeFloor = min(origY, 0.024);
-                        v.vertex.y = max(safeFloor, origY + objDisp.y);
-                        v.vertex.xz += objDisp.xz;
+                        // Clamp safely relative to the surface: thick snowbed meshes (origY > 0.05) keep a +2.4cm floor guard;
+                        // flat meshes at local y=0 (e.g. Unity Plane) still sink cleanly down to -_FootprintSinkDepth!
+                        float clampedWorldDisp = (v.vertex.y > 0.05)
+                            ? max(0.024 - v.vertex.y, dispY)
+                            : clamp(dispY, -_FootprintSinkDepth, _FootprintRimHeight);
+                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, clampedWorldDisp, 0.0));
+                        v.vertex.xyz += objDisp;
                     }
                 }
             }
@@ -195,7 +196,9 @@ Shader "VRCSnow/Surface/LitSnowSurface"
             sIn.glimmerThreshold = _GlimmerThreshold;
             sIn.footprintStrength = _FootprintStrength;
 
+            #if !defined(UNITY_PASS_META)
             VRCSnow_ApplyWorldSnow(sIn, albedo, baseNormal, metallic, smoothness, snowEmissive);
+            #endif
 
             o.Albedo = albedo;
             o.Normal = baseNormal;

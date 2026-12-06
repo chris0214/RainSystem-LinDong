@@ -190,7 +190,13 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
 
                 float3 localP = v.vertex.xyz;
                 float3 windVel = VRCSnow_GetWindVelocity(float3(2.2, 0.0, 1.1));
-                float3 wp = _WorldSpaceCameraPos.xyz + localP;
+                // Anchor parallax snow shells to stereo eye midpoint in VR so both eyes perceive true natural depth!
+                #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_SINGLE_PASS_STEREO)
+                    float3 anchorCenter = (unity_StereoWorldSpaceCameraPos[0] + unity_StereoWorldSpaceCameraPos[1]) * 0.5;
+                #else
+                    float3 anchorCenter = _WorldSpaceCameraPos.xyz;
+                #endif
+                float3 wp = anchorCenter + localP;
                 wp.xz -= windVel.xz * (localP.y * 0.075 * _WindShearScale);
 
                 o.pos = UnityWorldToClipPos(wp);

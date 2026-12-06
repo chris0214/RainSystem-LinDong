@@ -16,7 +16,7 @@ float4 _UdonVRCSnow_Wind;
 // rgb: winter sky / snow ambient tint, a: subsurface backlight scattering boost
 float4 _UdonVRCSnow_SkyTint;
 
-// x: snowDensityMultiplier (0.2..4.0), y: windBuildupWeight (0..1),
+// x: snowDensityMultiplier (0.2..6.0), y: windBuildupWeight (0..1),
 // z: globalGlimmerIntensity (0..2), w: globalBreakupContrast (0..1)
 float4 _UdonVRCSnow_Style;
 
@@ -63,7 +63,7 @@ float4 _UdonVRCSnow_TrailTex_TexelSize;
 float4 _UdonVRCSnow_TrailOrigin;
 // xy: texel-snapped UV scroll delta, z: per-frame snow refill decay, w: activeWeight (< -0.5 clears buffer)
 float4 _UdonVRCSnow_TrailDeltaUV;
-// Up to 8 active player foot / seated body contact stamps (xyz: worldPos, w: radiusMeters, <= 0 inactive)
+// Up to 8 active player foot / seated body contact stamps (x: worldX, y: bootYawRad or 999=circular seat, z: worldZ, w: radiusMeters, <= 0 inactive)
 float4 _UdonVRCSnow_Stamp0;
 float4 _UdonVRCSnow_Stamp1;
 float4 _UdonVRCSnow_Stamp2;

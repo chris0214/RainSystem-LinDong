@@ -159,20 +159,7 @@ namespace VRCSnow.Editor
                 serializedObject.ApplyModifiedProperties();
                 if (Application.isPlaying)
                 {
-                    ctrl.SetWeatherState(
-                        ctrl.targetSnowIntensity,
-                        ctrl.snowDensityMultiplier,
-                        ctrl.targetDriftIntensity,
-                        ctrl.targetWindVelocity,
-                        ctrl.targetTurbulence,
-                        ctrl.targetSkyAmbientTint,
-                        ctrl.targetSubsurfaceBoost,
-                        ctrl.autoAccumulateFromSnowfall,
-                        ctrl.manualSnowAccumulation);
-                    ctrl.SetSnowCoverageAndThickness(ctrl.globalSnowCoverage, ctrl.globalSnowThickness);
-                    ctrl.SetDeepSnowSettings(ctrl.deepSnowDepthMeters, ctrl.deepSnowWalkMode);
-                    ctrl.SetQualityTier(ctrl.qualityTier);
-                    ctrl.SetRoofOcclusionEnabled(ctrl.useOverheadOcclusion);
+                    VRCSnowEditorPresets.SyncProxyToRunningUdon(ctrl);
                 }
                 else
                 {

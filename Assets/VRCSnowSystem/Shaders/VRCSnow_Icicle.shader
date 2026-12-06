@@ -34,6 +34,7 @@ Shader "VRCSnow/Props/RefractiveIcicle"
             "RenderType" = "Transparent"
             "IgnoreProjector" = "True"
             "ForceNoShadowCasting" = "True"
+            "DisableBatching" = "True"
         }
 
         GrabPass
@@ -92,6 +93,7 @@ Shader "VRCSnow/Props/RefractiveIcicle"
                 float3 normal  : NORMAL;
                 float4 tangent : TANGENT;
                 float2 uv      : TEXCOORD0;
+                float3 root    : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -143,12 +145,15 @@ Shader "VRCSnow/Props/RefractiveIcicle"
                     : _FallbackFreeze;
                 float meltScale = lerp(_MinIcicleScale, 1.0, smoothstep(0.08, 0.72, freezeLvl));
 
-                // Smoothly shrink length & taper tips toward the eave root (y = 0, uv.y = 1) as weather warms
+                // Smoothly shrink length & taper tips strictly toward each vertex's own eave root (v.root in TEXCOORD1)
+                // -> ZERO horizontal drift toward eave midpoint on wide/curved/sloped eave curtains!
                 float4 localPos = v.vertex;
-                float dropY = max(0.0, -localPos.y);
+                float3 rel = localPos.xyz - v.root;
+                float dropY = max(0.0, -rel.y);
                 float tipWeight = saturate(1.0 - v.uv.y);
-                localPos.y *= meltScale;
-                localPos.xz *= lerp(1.0, lerp(0.62, 1.0, meltScale), tipWeight);
+                rel.y  *= meltScale;
+                rel.xz *= lerp(1.0, lerp(0.62, 1.0, meltScale), tipWeight);
+                localPos.xyz = v.root + rel;
 
                 float3 wp = mul(unity_ObjectToWorld, localPos).xyz;
                 o.pos = UnityWorldToClipPos(wp);
@@ -286,6 +291,7 @@ Shader "VRCSnow/Props/RefractiveIcicle"
                      + min(specSum, half3(2.0, 2.1, 2.3));
 
                 float alpha = smoothstep(0.02, 0.16, max(i.meta.x, _MinIcicleScale));
+                clip(alpha - 0.004);
                 half4 finalCol = half4(col, alpha);
                 UNITY_APPLY_FOG(i.fogCoord, finalCol);
                 return finalCol;

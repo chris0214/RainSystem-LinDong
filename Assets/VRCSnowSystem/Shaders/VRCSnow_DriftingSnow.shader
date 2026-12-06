@@ -130,14 +130,17 @@ Shader "VRCSnow/Atmosphere/DriftingSnow"
                 float occMask = 1.0;
                 if (_UseRoofOcclusion > 0.5)
                 {
-                    float surfY = 0.0;
-                    float validHit = VRCSnow_SampleOverheadSurfaceY(plumeXZ, surfY);
-                    if (validHit < 0.5)
+                    if (_UdonVRCSnow_OccOrigin.w > 1e-5)
                     {
-                        o.pos = float4(0.0, 0.0, 0.0, 0.0);
-                        return o;
+                        float surfY = 0.0;
+                        float validHit = VRCSnow_SampleOverheadSurfaceY(plumeXZ, surfY);
+                        if (validHit < 0.5)
+                        {
+                            o.pos = float4(0.0, 0.0, 0.0, 0.0);
+                            return o;
+                        }
+                        baseY = surfY;
                     }
-                    baseY = surfY;
                     occMask = VRCSnow_SampleCustomMaskBoxes(float3(plumeXZ.x, baseY + 0.35, plumeXZ.y), 0.5);
                     if (occMask <= 0.02)
                     {

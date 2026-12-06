@@ -328,6 +328,7 @@ namespace VRCSnow.Editor
             List<Vector3> outVerts = new List<Vector3>(8192);
             List<Vector3> outNorms = new List<Vector3>(8192);
             List<Vector2> outUVs   = new List<Vector2>(8192);
+            List<Vector3> outRoots = new List<Vector3>(8192);
             List<int> outTris      = new List<int>(16384);
 
             // Pre-extract source arrays once
@@ -353,9 +354,10 @@ namespace VRCSnow.Editor
             float phaseB = (float)(rng.NextDouble() * Math.PI * 2.0);
             float effDensity = Mathf.Clamp(density, 0.25f, 1.8f);
             float cursor = 0.08f;
+            int maxIter = Mathf.Max(120, Mathf.CeilToInt(totalArc / 0.25f) + 32);
             int safetyIter = 0;
 
-            while (cursor < totalArc - 0.12f && safetyIter < 120)
+            while (cursor < totalArc - 0.12f && safetyIter < maxIter)
             {
                 safetyIter++;
                 float uAlong = Mathf.Clamp01(cursor / totalArc);
@@ -448,6 +450,8 @@ namespace VRCSnow.Editor
                     outVerts.Add(worldP - rootPos);
                     outNorms.Add(worldN);
                     outUVs.Add(i < suv.Length ? suv[i] : Vector2.zero);
+                    // Per-vertex exact eave attachment root (TEXCOORD1) -> zero horizontal drift when icicles melt!
+                    outRoots.Add((sp.WorldPos + sp.OutNormalXZ * outwardOffset) - rootPos);
                 }
 
                 // Preserve outward-facing triangle winding under both X-mirroring AND tangent/outNormal basis handedness!
@@ -478,6 +482,11 @@ namespace VRCSnow.Editor
                 cursor += Mathf.Max(0.28f, pieceSpan * advanceMul);
             }
 
+            if (safetyIter >= maxIter && cursor < totalArc - 0.12f)
+            {
+                Debug.LogWarning($"[VRCSnow] 屋檐过长（{totalArc:F1}m），冰凌帘已达到安全段数上限 ({maxIter}) 并提前截断，建议分段生成。");
+            }
+
             if (outVerts.Count == 0) return null;
 
             Mesh combined = new Mesh();
@@ -489,6 +498,7 @@ namespace VRCSnow.Editor
             combined.SetVertices(outVerts);
             combined.SetNormals(outNorms);
             combined.SetUVs(0, outUVs);
+            combined.SetUVs(1, outRoots);
             combined.SetTriangles(outTris, 0);
             combined.RecalculateTangents();
             combined.RecalculateBounds();
@@ -797,19 +807,29 @@ namespace VRCSnow.Editor
             }
             rootPos /= samples.Count;
 
-            string tag = DateTime.Now.ToString("HHmmss");
-            string meshPath = $"{GenMeshDir}/Mesh_SnowEaveIcicles_{tag}.asset";
+            if (!Directory.Exists(GenMeshDir))
+            {
+                Directory.CreateDirectory(GenMeshDir);
+            }
+            string meshPath = AssetDatabase.GenerateUniqueAssetPath($"{GenMeshDir}/Mesh_SnowEaveIcicles.asset");
             Mesh mesh = BuildRandomizedEaveIcicleMesh(
                 samples, rootPos, _eaveOutwardOffset, isClosed,
                 _density, _lengthScale, _lengthRandomness, _cornerWeight, _gapChance, _randomSeed, meshPath);
 
             if (mesh == null) return;
 
-            GameObject go = new GameObject($"VRCSnow_EaveIcicles_{totalArc:F1}m_{tag}");
-            if (_parentTransform != null) go.transform.SetParent(_parentTransform, false);
+            string uniqueName = Path.GetFileNameWithoutExtension(meshPath);
+            GameObject go = new GameObject($"VRCSnow_EaveIcicles_{totalArc:F1}m_{uniqueName}");
             go.transform.position = rootPos;
             go.transform.rotation = Quaternion.identity;
+            if (_parentTransform != null)
+            {
+                // Preserve exact world scale & orientation even if parent roof has non-uniform scale or rotation!
+                go.transform.SetParent(_parentTransform, true);
+            }
             go.layer = 1; // TransparentFX: never confuses overhead roof occlusion camera!
+            // Explicitly clear BatchingStatic so vertex-stage melt scaling never shifts to world origin (P2-5)
+            GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(go) & ~StaticEditorFlags.BatchingStatic);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = matIcicle;
@@ -824,41 +844,15 @@ namespace VRCSnow.Editor
     }
 
     /// <summary>
-    /// Standalone shortcut menu for the Eave Icicle Curtain tool (opens unified Control Panel on the Eave Icicle tab).
+    /// Menu shortcut that opens the unified Control Panel directly on the Eave Icicle Curtain tab
+    /// (prevents duplicate SceneView gizmo handles from restored standalone window layouts).
     /// </summary>
-    public class VRCSnowEaveIcicleToolWindow : EditorWindow
+    public static class VRCSnowEaveIcicleToolMenu
     {
-        private readonly VRCSnowEaveIcicleDrawer _drawer = new VRCSnowEaveIcicleDrawer();
-        private Vector2 _scroll;
-
         [MenuItem("Tools/VRCSnow/屋檐冰凌拉线工具", false, 11)]
         public static void OpenWindow()
         {
             VRCSnowControlPanelWindow.OpenTab(2);
-        }
-
-        private void OnEnable()
-        {
-            SceneView.duringSceneGui += HandleSceneGUI;
-        }
-
-        private void OnDisable()
-        {
-            SceneView.duringSceneGui -= HandleSceneGUI;
-            _drawer.CancelPickMode();
-        }
-
-        private void HandleSceneGUI(SceneView sv)
-        {
-            _drawer.OnSceneGUI(sv, this);
-        }
-
-        private void OnGUI()
-        {
-            EditorGUILayout.Space(4f);
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
-            _drawer.DrawGUI();
-            EditorGUILayout.EndScrollView();
         }
     }
 }

@@ -25,6 +25,7 @@ Shader "VRCSnow/Internal/FootprintAccumulate"
             #include "Includes/VRCSnow_Common.cginc"
 
             sampler2D _MainTex;
+            float4 _MainTex_TexelSize;
 
             inline float VRCSnow_FPNoise(float2 p)
             {
@@ -153,12 +154,12 @@ Shader "VRCSnow/Internal/FootprintAccumulate"
                 float rim = prev.g;
                 if (decay > 1e-5 && inBounds && (prev.r > 0.002 || prev.g > 0.002))
                 {
-                    float tStep = 1.25 / 1024.0;
+                    float2 tStep = (_MainTex_TexelSize.x > 1e-6) ? (_MainTex_TexelSize.xy * 1.25) : float2(1.25 / 1024.0, 1.25 / 1024.0);
                     float2 nAvg = (
-                        tex2D(_MainTex, clamp(prevUV + float2( tStep, 0.0), 0.002, 0.998)).rg +
-                        tex2D(_MainTex, clamp(prevUV - float2( tStep, 0.0), 0.002, 0.998)).rg +
-                        tex2D(_MainTex, clamp(prevUV + float2(0.0,  tStep), 0.002, 0.998)).rg +
-                        tex2D(_MainTex, clamp(prevUV - float2(0.0,  tStep), 0.002, 0.998)).rg
+                        tex2D(_MainTex, clamp(prevUV + float2( tStep.x, 0.0), 0.002, 0.998)).rg +
+                        tex2D(_MainTex, clamp(prevUV - float2( tStep.x, 0.0), 0.002, 0.998)).rg +
+                        tex2D(_MainTex, clamp(prevUV + float2(0.0,  tStep.y), 0.002, 0.998)).rg +
+                        tex2D(_MainTex, clamp(prevUV - float2(0.0,  tStep.y), 0.002, 0.998)).rg
                     ) * 0.25;
                     float softenW = saturate(decay * 3.5);
                     float2 softPrev = lerp(prev, nAvg, softenW);

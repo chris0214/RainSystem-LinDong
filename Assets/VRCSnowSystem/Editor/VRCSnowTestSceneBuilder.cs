@@ -40,16 +40,14 @@ namespace VRCSnow.Editor
                 SessionState.SetBool("VRCSnow_AutoOpenedDemo", true);
 
                 Scene active = SceneManager.GetActiveScene();
-                bool isUntitledOrEmpty = string.IsNullOrEmpty(active.path);
-                if (File.Exists(ScenePath) && (isUntitledOrEmpty || active.path == ScenePath))
+                bool isUntitledAndClean = string.IsNullOrEmpty(active.path) && !active.isDirty;
+                if (File.Exists(ScenePath) && (isUntitledAndClean || active.path == ScenePath))
                 {
-                    if (isUntitledOrEmpty)
+                    if (isUntitledAndClean)
                     {
                         EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
                     }
                     FrameHeroOverview();
-                    VRCSnowSceneViewPreview.LivePreviewEnabled = true;
-                    VRCSnowSceneViewPreview.QuickHudVisible = true;
                     VRCSnowSceneViewPreview.MarkDirty();
                     SceneView.RepaintAll();
                 }
@@ -63,10 +61,21 @@ namespace VRCSnow.Editor
         public static void BuildAllAndTestSceneBatch()
         {
             Debug.Log("[VRCSnowBatch] Starting full core asset & greybox test scene build...");
-            VRCSnowAssetBuilder.BuildAllCoreAssets(false);
+            VRCSnowAssetBuilder.BuildAllCoreAssets(false, false);
             BuildGreyboxTestScene();
 
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            // Append test scene if missing instead of wiping user's EditorBuildSettings scenes
+            List<EditorBuildSettingsScene> buildScenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+            bool hasDemoInBuild = false;
+            for (int s = 0; s < buildScenes.Count; s++)
+            {
+                if (buildScenes[s].path == ScenePath) { hasDemoInBuild = true; break; }
+            }
+            if (!hasDemoInBuild)
+            {
+                buildScenes.Add(new EditorBuildSettingsScene(ScenePath, true));
+                EditorBuildSettings.scenes = buildScenes.ToArray();
+            }
 
             // Explicitly audit every VRCSnow shader for Unity D3D11 compilation errors
             string[] shaderPaths = AssetDatabase.FindAssets("t:Shader", new[] { VRCSnowAssetBuilder.RootDir + "/Shaders" });
@@ -99,33 +108,57 @@ namespace VRCSnow.Editor
         }
 
         /// <summary>
-        /// Batchmode entry point for building, auditing all 14 shaders, and exporting clean Core + FullDemo .unitypackage releases.
+        /// Batchmode entry point for auditing all 14 shaders and exporting the clean Core .unitypackage release (no Demo).
         /// (-executeMethod VRCSnow.Editor.VRCSnowTestSceneBuilder.BuildAndExportOpenSourceReleaseBatch)
         /// </summary>
         public static void BuildAndExportOpenSourceReleaseBatch()
         {
-            BuildAllAndTestSceneBatch();
+            Debug.Log("[VRCSnowRelease] Auditing core assets, UdonSharp & shaders (" + VRCSnowAssetBuilder.ReleaseVersion + ")...");
+            VRCSnowAssetBuilder.BuildAllCoreAssets(false, false);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+
+            string[] shaderPaths = AssetDatabase.FindAssets("t:Shader", new[] { VRCSnowAssetBuilder.RootDir + "/Shaders" });
+            int shaderErrorCount = 0;
+            for (int i = 0; i < shaderPaths.Length; i++)
+            {
+                string sp = AssetDatabase.GUIDToAssetPath(shaderPaths[i]);
+                Shader sh = AssetDatabase.LoadAssetAtPath<Shader>(sp);
+                if (sh == null) continue;
+                ShaderMessage[] msgs = ShaderUtil.GetShaderMessages(sh);
+                for (int m = 0; m < msgs.Length; m++)
+                {
+                    if (msgs[m].severity == ShaderCompilerMessageSeverity.Error)
+                    {
+                        shaderErrorCount++;
+                        Debug.LogError("[VRCSnowRelease][ShaderError] " + sp + ":" + msgs[m].line + " " + msgs[m].message + " | " + msgs[m].messageDetails);
+                    }
+                    else
+                    {
+                        Debug.LogWarning("[VRCSnowRelease][ShaderWarn] " + sp + ":" + msgs[m].line + " " + msgs[m].message);
+                    }
+                }
+            }
+
+            Debug.Log("[VRCSnowRelease] Audited " + shaderPaths.Length + " shaders, shaderErrors=" + shaderErrorCount);
+            if (shaderErrorCount > 0)
+            {
+                EditorApplication.Exit(2);
+                return;
+            }
 
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             string snowWorkspace = Directory.GetParent(projectRoot).FullName;
             string releaseDir = Path.Combine(snowWorkspace, "Release_OpenSource", "Releases");
             Directory.CreateDirectory(releaseDir);
 
-            string corePkgPath = Path.Combine(releaseDir, "VRCSnowSystem-v1.0.0-PCVR-Core.unitypackage");
-            string demoPkgPath = Path.Combine(releaseDir, "VRCSnowSystem-v1.0.0-PCVR-FullDemo.unitypackage");
-
+            string corePkgPath = Path.Combine(releaseDir, "VRCSnowSystem-" + VRCSnowAssetBuilder.ReleaseVersion + "-PCVR-Core.unitypackage");
             int coreCount = VRCSnowValidatorDrawer.ExportPackageToPath(corePkgPath, false);
-            int demoCount = VRCSnowValidatorDrawer.ExportPackageToPath(demoPkgPath, true);
-
             long coreBytes = File.Exists(corePkgPath) ? new FileInfo(corePkgPath).Length : 0L;
-            long demoBytes = File.Exists(demoPkgPath) ? new FileInfo(demoPkgPath).Length : 0L;
 
             Debug.Log($"[VRCSnowRelease] Exported Core ({coreCount} assets, {coreBytes} bytes) -> {corePkgPath}");
-            Debug.Log($"[VRCSnowRelease] Exported FullDemo ({demoCount} assets, {demoBytes} bytes) -> {demoPkgPath}");
 
-            if (coreCount <= 0 || coreBytes <= 0 || demoCount <= 0 || demoBytes <= 0)
+            if (coreCount <= 0 || coreBytes <= 0)
             {
                 Debug.LogError("[VRCSnowRelease] Export verification failed: empty package output.");
                 EditorApplication.Exit(3);

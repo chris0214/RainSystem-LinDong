@@ -70,6 +70,23 @@ namespace VRCSnow.Editor
                 _activeTab = nextTab;
                 SceneView.RepaintAll();
             }
+
+            VRCSnowWeatherController headerCtrl = VRCSnowSceneViewPreview.GetCachedController();
+            if (headerCtrl != null && !VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(headerCtrl, out string occErr))
+            {
+                EditorGUILayout.Space(3f);
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(occErr, VRCSnowEditorUI.GetStatusStyle(VRCSnowEditorUI.StatusKind.Error));
+                if (GUILayout.Button("一键修复", EditorStyles.miniButton, GUILayout.Width(68f), GUILayout.Height(20f)))
+                {
+                    VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(headerCtrl);
+                    if (_activeTab == 3) _validator.RunScan();
+                    Repaint();
+                }
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
+            }
             EditorGUILayout.Space(4f);
 
             _scroll = EditorGUILayout.BeginScrollView(_scroll);

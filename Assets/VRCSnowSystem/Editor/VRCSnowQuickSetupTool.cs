@@ -41,6 +41,7 @@ namespace VRCSnow.Editor
         private const string BlockerMatPath = VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_NoSnowBlocker.mat";
         private const string DefaultOverlayMatPath = VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_SnowOverlay.mat";
         private const string DefaultTerrainMatPath = VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_SnowTerrain.mat";
+        private const string HeightDepthRTPath = VRCSnowAssetBuilder.TexDir + "/RT_VRCSnow_HeightDepth.renderTexture";
         private const string CustomOverlayDir = VRCSnowAssetBuilder.MatDir + "/CustomOverlays";
         private const string ConvertedMatDir = VRCSnowAssetBuilder.MatDir + "/Converted";
 
@@ -259,22 +260,24 @@ namespace VRCSnow.Editor
                 new GUIContent("包含选中物体的子物体", "勾选后只需选中整栋建筑、街道或地形父节点，即可批量为旗下所有网格处理。"),
                 _includeChildren);
 
-            List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(_includeChildren, out int existingOverlays, out int skinnedCount, out bool hasCustomToon);
             List<Terrain> selectedTerrains = CollectSelectedTerrains(_includeChildren);
+            List<Terrain> unconfiguredSceneTerrains = FindNonSnowSceneTerrains();
+            if (selectedTerrains.Count > 0 || unconfiguredSceneTerrains.Count > 0)
+            {
+                DrawTerrainQuickSnowStrip(selectedTerrains, unconfiguredSceneTerrains);
+                EditorGUILayout.Space(4f);
+            }
+
+            List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(_includeChildren, out int existingOverlays, out int skinnedCount, out bool hasCustomToon);
 
             string selSummary;
-            if (targets.Count > 0 || selectedTerrains.Count > 0)
+            if (targets.Count > 0)
             {
-                List<string> segs = new List<string>();
-                if (targets.Count > 0)
-                {
-                    segs.Add($"网格 {targets.Count} 个" + (existingOverlays > 0 ? $"（其中 {existingOverlays} 个已有叠加层）" : ""));
-                }
-                if (selectedTerrains.Count > 0)
-                {
-                    segs.Add($"Terrain 地形 {selectedTerrains.Count} 个");
-                }
-                selSummary = "已选目标：" + string.Join("，", segs);
+                selSummary = $"已选可用网格：{targets.Count} 个" + (existingOverlays > 0 ? $"（其中 {existingOverlays} 个已有叠加层）" : "");
+            }
+            else if (selectedTerrains.Count > 0)
+            {
+                selSummary = $"当前选中了 {selectedTerrains.Count} 个 Unity 地形（请点上方「一键开启地形积雪」，已刷地形贴图将完整保留）";
             }
             else
             {
@@ -285,24 +288,6 @@ namespace VRCSnow.Editor
             if (skinnedCount > 0)
             {
                 EditorGUILayout.LabelField($"提示：已跳过 {skinnedCount} 个 SkinnedMeshRenderer（骨骼蒙皮网格建议手动配置材质）。", VRCSnowEditorUI.MiniMutedStyle);
-            }
-
-            // One-click Unity Terrain snow conversion!
-            if (selectedTerrains.Count > 0)
-            {
-                EditorGUILayout.Space(3f);
-                if (GUILayout.Button($"一键为选中 Terrain 应用 4 层地形积雪材质 ({selectedTerrains.Count} 个地形)", GUILayout.Height(24f)))
-                {
-                    int tApplied = ApplySnowToTerrains(selectedTerrains);
-                    if (tApplied > 0)
-                    {
-                        SetFeedback($"已为 {tApplied} 个 Unity Terrain 绑定 M_VRCSnow_SnowTerrain 并关闭 Draw Instanced 兼容开关（Ctrl+Z 可撤回）。", VRCSnowEditorUI.StatusKind.Ok);
-                    }
-                    else
-                    {
-                        SetFeedback("未找到 M_VRCSnow_SnowTerrain.mat 或 VRCSnow/Terrain/LitSnowTerrain Shader。", VRCSnowEditorUI.StatusKind.Error);
-                    }
-                }
             }
 
             EditorGUILayout.Space(4f);
@@ -322,6 +307,90 @@ namespace VRCSnow.Editor
                 DrawConvertPbrModePanel(targets, hasCustomToon);
             }
 
+            EditorGUILayout.EndVertical();
+        }
+
+        private void DrawTerrainQuickSnowStrip(List<Terrain> selectedTerrains, List<Terrain> unconfiguredSceneTerrains)
+        {
+            List<Terrain> actionTargets = selectedTerrains.Count > 0 ? selectedTerrains : unconfiguredSceneTerrains;
+            int snowCount = 0;
+            int maxLayers = 0;
+            for (int i = 0; i < actionTargets.Count; i++)
+            {
+                Terrain t = actionTargets[i];
+                if (t == null) continue;
+                if (t.materialTemplate != null && t.materialTemplate.shader != null
+                    && t.materialTemplate.shader.name == SnowTerrainShaderName)
+                {
+                    snowCount++;
+                }
+                if (t.terrainData != null && t.terrainData.terrainLayers != null)
+                {
+                    maxLayers = Mathf.Max(maxLayers, t.terrainData.terrainLayers.Length);
+                }
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+            VRCSnowEditorUI.DrawSubHeader("Unity 地形（Terrain）一键积雪");
+            EditorGUILayout.LabelField(
+                "地形刷的是贴图层（Terrain Layers）而非材质球；点击下方按钮会自动将地形整体材质设为 M_VRCSnow_SnowTerrain 并关闭 Draw Instanced，已刷好的草地/泥土/石子贴图 100% 原样保留，立即获得动态积雪、1 米深雪抬升与踩雪脚印。",
+                VRCSnowEditorUI.WordWrapMiniStyle);
+
+            if (maxLayers > 4)
+            {
+                EditorGUILayout.LabelField(
+                    $"提示：检测到地形包含 {maxLayers} 层贴图，前 4 层享受完整动态积雪与脚印（6/16 采样器安全），第 5 层起自动按默认 AddPass 兼容。",
+                    VRCSnowEditorUI.MiniMutedStyle);
+            }
+
+            EditorGUILayout.Space(3f);
+            EditorGUILayout.BeginHorizontal();
+            string scopeTag = selectedTerrains.Count > 0 ? $"选中地形 ({actionTargets.Count})" : $"场景未配置地形 ({actionTargets.Count})";
+            if (GUILayout.Button(
+                new GUIContent($"一键开启地形积雪 · {scopeTag}", "将地形 Material Template 绑定为 M_VRCSnow_SnowTerrain、补全 4 张雪效贴图并关闭 Draw Instanced，不破坏任何已刷地形贴图。"),
+                GUILayout.Height(24f)))
+            {
+                int applied = ApplySnowToTerrains(actionTargets);
+                if (applied > 0)
+                {
+                    SetFeedback($"已为 {applied} 个 Unity 地形开启积雪与踩雪脚印（已刷好的地形贴图全部保留，Ctrl+Z 可撤回）。", VRCSnowEditorUI.StatusKind.Ok);
+                }
+                else
+                {
+                    SetFeedback("未找到 VRCSnow/Terrain/LitSnowTerrain Shader，请检查插件完整导入。", VRCSnowEditorUI.StatusKind.Error);
+                }
+            }
+
+            if (snowCount > 0)
+            {
+                if (GUILayout.Button(
+                    new GUIContent("选中材质调参", "在 Project 中定位并选中 M_VRCSnow_SnowTerrain，方便微调积雪覆盖、星闪与脚印深度。"),
+                    EditorStyles.miniButtonLeft, GUILayout.Width(82f), GUILayout.Height(24f)))
+                {
+                    Material tm = null;
+                    for (int k = 0; k < actionTargets.Count; k++)
+                    {
+                        if (actionTargets[k] != null && actionTargets[k].materialTemplate != null)
+                        {
+                            tm = actionTargets[k].materialTemplate;
+                            break;
+                        }
+                    }
+                    if (tm != null)
+                    {
+                        Selection.activeObject = tm;
+                        EditorGUIUtility.PingObject(tm);
+                    }
+                }
+                if (GUILayout.Button(
+                    new GUIContent("恢复默认", "清除地形自定义材质，恢复 Unity 默认地形材质（Ctrl+Z 可撤回）。"),
+                    EditorStyles.miniButtonRight, GUILayout.Width(60f), GUILayout.Height(24f)))
+                {
+                    int restored = RestoreDefaultTerrainMaterial(actionTargets);
+                    SetFeedback($"已将 {restored} 个地形恢复为默认地形材质。", VRCSnowEditorUI.StatusKind.Ok);
+                }
+            }
+            EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
         }
 
@@ -750,6 +819,30 @@ namespace VRCSnow.Editor
             Debug.Log($"[VRCSnow] Set {n} object(s) to BlockSnow.");
         }
 
+        [MenuItem("GameObject/VRCSnow/一键开启地形积雪 (保留已刷贴图)", false, 16)]
+        public static void MenuApplySnowTerrainSelection(MenuCommand menuCommand)
+        {
+            if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            List<Terrain> terrains = CollectSelectedTerrains(true);
+            if (terrains.Count == 0) terrains = FindNonSnowSceneTerrains();
+            if (terrains.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 地形积雪", "未在当前选中项或场景中找到需要配置的 Unity Terrain 地形。", "知道了");
+                return;
+            }
+            int applied = ApplySnowToTerrains(terrains);
+            Debug.Log($"[VRCSnow] Enabled LitSnowTerrain on {applied} Terrain(s) while preserving all painted TerrainLayers.");
+        }
+
+        [MenuItem("CONTEXT/Terrain/VRCSnow: 一键开启地形积雪 (保留已刷贴图)", false, 300)]
+        public static void MenuContextTerrainSnow(MenuCommand cmd)
+        {
+            Terrain t = cmd.context as Terrain;
+            if (t == null) return;
+            int applied = ApplySnowToTerrains(new List<Terrain> { t });
+            Debug.Log($"[VRCSnow] Enabled LitSnowTerrain on Terrain '{t.name}' (applied={applied}).");
+        }
+
         // --- Project Window Right-Click Material Context Menus (Assets/VRCSnow/...) ---
         [MenuItem("Assets/VRCSnow/一键赋予积雪材质 (原地升级)", false, 2000)]
         public static void MenuAssetsConvertMaterialsInPlace()
@@ -858,6 +951,137 @@ namespace VRCSnow.Editor
         private static bool IsDuplicateMultiSelectInvocation(MenuCommand menuCommand)
         {
             return menuCommand != null && menuCommand.context != null && Selection.activeObject != menuCommand.context;
+        }
+
+        /// <summary>
+        /// Checks whether a VRCSnowWeatherController has valid, active OverheadOcclusionCamera & RT_VRCSnow_HeightDepth bindings.
+        /// (Aligned with RainSystem-XinYu v1.4.2 self-healing diagnostics.)
+        /// </summary>
+        public static bool IsWeatherRigOcclusionHealthy(VRCSnowWeatherController ctrl, out string diagnostic)
+        {
+            diagnostic = null;
+            if (ctrl == null) { diagnostic = "场景未找到雪天主控。"; return false; }
+            if (ctrl.occlusionDepthCamera == null)
+            {
+                diagnostic = "缺少顶视深度相机（OcclusionDepthCamera）引用，所有屋顶与防雪空气墙都会漏雪。";
+                return false;
+            }
+            if (!ctrl.occlusionDepthCamera.gameObject.activeInHierarchy)
+            {
+                diagnostic = "子物体 OverheadOcclusionCamera 被禁用，屋顶防漏雪无法工作。";
+                return false;
+            }
+            if (ctrl.occlusionDepthTexture == null)
+            {
+                diagnostic = "缺少深度贴图（RT_VRCSnow_HeightDepth）引用，所有屋顶与防雪空气墙都会漏雪。";
+                return false;
+            }
+            if (ctrl.occlusionDepthCamera.targetTexture != ctrl.occlusionDepthTexture)
+            {
+                diagnostic = "OverheadOcclusionCamera 的 Target Texture 与主控引用不一致，点击一键修复即可同步。";
+                return false;
+            }
+            if (!ctrl.useOverheadOcclusion)
+            {
+                diagnostic = "主控的「屋顶实时防漏雪」开关当前处于关闭状态，室内将会漏雪。";
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// One-click self-repair for VRCSnowWeatherController occlusion camera & RenderTexture bindings
+        /// (recovers or recreates OverheadOcclusionCamera and 2048x2048 RT_VRCSnow_HeightDepth, syncs Udon proxy, and refreshes SceneView!).
+        /// </summary>
+        public static bool AutoRepairWeatherRigOcclusion(VRCSnowWeatherController ctrl)
+        {
+            if (ctrl == null) return false;
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Auto-Repair VRCSnow Overhead Occlusion");
+
+            // 1. Recover or recreate OverheadOcclusionCamera
+            Camera occCam = ctrl.occlusionDepthCamera;
+            if (occCam == null)
+            {
+                Transform camT = ctrl.transform.Find("OverheadOcclusionCamera");
+                if (camT != null) occCam = camT.GetComponent<Camera>();
+                if (occCam == null) occCam = ctrl.GetComponentInChildren<Camera>(true);
+            }
+            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10)
+                               | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
+            if (occCam == null)
+            {
+                GameObject camGO = new GameObject("OverheadOcclusionCamera");
+                camGO.transform.SetParent(ctrl.transform, false);
+                camGO.transform.localPosition = new Vector3(0f, 36f, 0f);
+                camGO.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                occCam = camGO.AddComponent<Camera>();
+                occCam.orthographic = true;
+                occCam.orthographicSize = Mathf.Max(8f, ctrl.occlusionOrthoSize > 1f ? ctrl.occlusionOrthoSize : 48f);
+                occCam.nearClipPlane = 0.5f;
+                occCam.farClipPlane = 140f;
+                occCam.clearFlags = CameraClearFlags.Depth;
+                occCam.cullingMask = ~excludedLayers;
+                occCam.stereoTargetEye = StereoTargetEyeMask.None;
+                occCam.allowHDR = false;
+                occCam.allowMSAA = false;
+                occCam.useOcclusionCulling = false;
+                occCam.depth = -100f;
+                occCam.enabled = false;
+                Undo.RegisterCreatedObjectUndo(camGO, "Recreate OverheadOcclusionCamera");
+            }
+            else if (!occCam.gameObject.activeSelf)
+            {
+                Undo.RecordObject(occCam.gameObject, "Activate OverheadOcclusionCamera");
+                occCam.gameObject.SetActive(true);
+            }
+
+            // 2. Recover or recreate 2048x2048 RT_VRCSnow_HeightDepth.renderTexture
+            RenderTexture occRT = ctrl.occlusionDepthTexture;
+            if (occRT == null && occCam.targetTexture != null) occRT = occCam.targetTexture;
+            if (occRT == null) occRT = AssetDatabase.LoadAssetAtPath<RenderTexture>(HeightDepthRTPath);
+            if (occRT == null)
+            {
+                EnsureAssetFolder(VRCSnowAssetBuilder.TexDir);
+                occRT = new RenderTexture(2048, 2048, 24, RenderTextureFormat.Depth)
+                {
+                    name = "RT_VRCSnow_HeightDepth",
+                    useMipMap = false,
+                    autoGenerateMips = false,
+                    antiAliasing = 1,
+                    filterMode = FilterMode.Point,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                AssetDatabase.CreateAsset(occRT, HeightDepthRTPath);
+                AssetDatabase.SaveAssets();
+            }
+
+            Undo.RecordObject(occCam, "Bind OverheadOcclusionCamera TargetTexture");
+            occCam.targetTexture = occRT;
+            occCam.orthographic = true;
+            occCam.aspect = 1.0f;
+            occCam.depth = -100f;
+            occCam.cullingMask &= ~excludedLayers;
+            occCam.stereoTargetEye = StereoTargetEyeMask.None;
+            occCam.enabled = false;
+            EditorUtility.SetDirty(occCam);
+
+            VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Repair VRCSnowWeatherController Occlusion Refs", c =>
+            {
+                c.occlusionDepthCamera = occCam;
+                c.occlusionDepthTexture = occRT;
+                c.useOverheadOcclusion = true;
+                if (c.occlusionOrthoSize < 4f) c.occlusionOrthoSize = 48f;
+                if (c.occlusionResolution < 64) c.occlusionResolution = 2048;
+            });
+
+            Undo.CollapseUndoOperations(undoGroup);
+            VRCSnowSceneViewPreview.MarkDirty();
+            SceneView.RepaintAll();
+            Debug.Log($"[VRCSnow] Auto-repaired overhead roof occlusion on '{ctrl.gameObject.name}' (Camera='{occCam.name}', RT='{occRT.name}').");
+            return true;
         }
 
         // =========================================================================
@@ -1523,6 +1747,42 @@ namespace VRCSnow.Editor
                 }
             }
             return list;
+        }
+
+        private static List<Terrain> FindNonSnowSceneTerrains()
+        {
+            List<Terrain> list = new List<Terrain>();
+            foreach (Terrain t in UnityEngine.Object.FindObjectsOfType<Terrain>(true))
+            {
+                if (t == null || !t.gameObject.scene.IsValid()) continue;
+                bool isSnow = t.materialTemplate != null && t.materialTemplate.shader != null
+                    && t.materialTemplate.shader.name == SnowTerrainShaderName;
+                if (!isSnow) list.Add(t);
+            }
+            return list;
+        }
+
+        private static int RestoreDefaultTerrainMaterial(List<Terrain> terrains)
+        {
+            if (terrains == null || terrains.Count == 0) return 0;
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Restore Default Terrain Material");
+
+            int count = 0;
+            for (int i = 0; i < terrains.Count; i++)
+            {
+                Terrain t = terrains[i];
+                if (t == null || t.materialTemplate == null) continue;
+                Undo.RecordObject(t, "Restore Default Terrain Material");
+                t.materialTemplate = null;
+                EditorUtility.SetDirty(t);
+                EditorSceneManager.MarkSceneDirty(t.gameObject.scene);
+                count++;
+            }
+            Undo.CollapseUndoOperations(undoGroup);
+            SceneView.RepaintAll();
+            return count;
         }
 
         public static int ApplySnowToTerrains(List<Terrain> terrains)

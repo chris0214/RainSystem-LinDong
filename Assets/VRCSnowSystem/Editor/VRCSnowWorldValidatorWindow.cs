@@ -101,11 +101,21 @@ namespace VRCSnow.Editor
             }
             else
             {
+                bool occOk = VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(ctrl, out string occDiag);
+                VRCSnowWeatherController capturedCtrl = ctrl;
                 _checks.Add(new CheckItem
                 {
-                    Title = "雪天主控预制体",
-                    Status = VRCSnowEditorUI.StatusKind.Ok,
-                    Detail = "已检测到 " + ctrl.gameObject.name + "（顶视防漏雪: " + (ctrl.useOverheadOcclusion ? "开" : "关") + "）。"
+                    Title = "雪天主控与屋顶防漏雪绑定",
+                    Status = occOk ? VRCSnowEditorUI.StatusKind.Ok : VRCSnowEditorUI.StatusKind.Error,
+                    Detail = occOk
+                        ? "已就绪（" + ctrl.gameObject.name + "），顶视 2048² 深度相机绑定完整，多人同步：" + (ctrl.syncWeatherOverNetwork ? "开" : "关") + "。"
+                        : occDiag,
+                    FixButtonLabel = occOk ? null : "一键修复",
+                    FixAction = occOk ? (Action)null : (() =>
+                    {
+                        VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(capturedCtrl);
+                        RunScan();
+                    })
                 });
             }
 

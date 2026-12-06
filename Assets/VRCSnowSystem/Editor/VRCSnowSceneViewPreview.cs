@@ -256,20 +256,35 @@ namespace VRCSnow.Editor
                 }
             }
 
+            ResolvePreviewOcclusionRefs(ctrl, out Camera srcOccCam, out RenderTexture occRT);
+
             double now = EditorApplication.timeSinceStartup;
-            if (ctrl.useOverheadOcclusion && ctrl.occlusionDepthTexture != null && (_forceDirty || now >= _nextOccTime))
+            if (ctrl.useOverheadOcclusion && occRT != null && (_forceDirty || now >= _nextOccTime))
             {
                 _nextOccTime = now + 0.25;
-                CaptureEditModeOcclusion(ctrl, focusPos);
+                CaptureEditModeOcclusion(ctrl, srcOccCam, occRT, focusPos);
             }
 
-            PushEditModeUniforms(ctrl);
+            PushEditModeUniforms(ctrl, srcOccCam, occRT);
             _forceDirty = false;
         }
 
-        private static void CaptureEditModeOcclusion(VRCSnowWeatherController ctrl, Vector3 focusPos)
+        private static void ResolvePreviewOcclusionRefs(VRCSnowWeatherController ctrl, out Camera srcCam, out RenderTexture occRT)
         {
-            RenderTexture occRT = ctrl.occlusionDepthTexture;
+            srcCam = ctrl.occlusionDepthCamera;
+            if (srcCam == null)
+            {
+                Transform camT = ctrl.transform.Find("OverheadOcclusionCamera");
+                if (camT != null) srcCam = camT.GetComponent<Camera>();
+                if (srcCam == null) srcCam = ctrl.GetComponentInChildren<Camera>(true);
+            }
+            occRT = ctrl.occlusionDepthTexture;
+            if (occRT == null && srcCam != null) occRT = srcCam.targetTexture;
+            if (occRT == null) occRT = AssetDatabase.LoadAssetAtPath<RenderTexture>(VRCSnowAssetBuilder.TexDir + "/RT_VRCSnow_HeightDepth.renderTexture");
+        }
+
+        private static void CaptureEditModeOcclusion(VRCSnowWeatherController ctrl, Camera srcOccCam, RenderTexture occRT, Vector3 focusPos)
+        {
             if (occRT == null || occRT.width <= 0 || occRT.height <= 0) return;
             if (!occRT.IsCreated()) occRT.Create();
 
@@ -307,8 +322,8 @@ namespace VRCSnow.Editor
                 return;
             }
 
-            float nearP = (ctrl.occlusionDepthCamera != null) ? ctrl.occlusionDepthCamera.nearClipPlane : 0.5f;
-            float farP = (ctrl.occlusionDepthCamera != null) ? Mathf.Max(120f, ctrl.occlusionDepthCamera.farClipPlane) : 140f;
+            float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
+            float farP = (srcOccCam != null) ? Mathf.Max(120f, srcOccCam.farClipPlane) : 140f;
 
             // CRITICAL (VRCRain v1.4.0 pattern): Push _UdonVRCSnow_OccOrigin BEFORE _hiddenPreviewCam.Render()
             // so VRCSnow_NoSnowBlocker's OverheadSnowOcclusionDepthWrite pass matches _WorldSpaceCameraPos!
@@ -318,8 +333,8 @@ namespace VRCSnow.Editor
             _hiddenPreviewCam.orthographicSize = ortho;
             _hiddenPreviewCam.nearClipPlane = nearP;
             _hiddenPreviewCam.farClipPlane = farP;
-            _hiddenPreviewCam.cullingMask = (ctrl.occlusionDepthCamera != null)
-                ? ctrl.occlusionDepthCamera.cullingMask
+            _hiddenPreviewCam.cullingMask = (srcOccCam != null)
+                ? srcOccCam.cullingMask
                 : ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
             _hiddenPreviewCam.targetTexture = occRT;
             _hiddenPreviewCam.transform.position = origin;
@@ -332,7 +347,7 @@ namespace VRCSnow.Editor
             SceneView.RepaintAll();
         }
 
-        private static void PushEditModeUniforms(VRCSnowWeatherController ctrl)
+        private static void PushEditModeUniforms(VRCSnowWeatherController ctrl, Camera srcOccCam, RenderTexture occRT)
         {
             float snow = Mathf.Clamp01(ctrl.targetSnowIntensity);
             float accum = ctrl.autoAccumulateFromSnowfall
@@ -388,16 +403,16 @@ namespace VRCSnow.Editor
             Shader.SetGlobalVector("_UdonVRCSnow_MaskPos3", mp[3]);
             Shader.SetGlobalVector("_UdonVRCSnow_MaskExt3", me[3]);
 
-            if (ctrl.useOverheadOcclusion && ctrl.occlusionDepthTexture != null && _hasSnapshot)
+            if (ctrl.useOverheadOcclusion && occRT != null && _hasSnapshot)
             {
                 float invDiam = 1.0f / Mathf.Max(2f, ctrl.occlusionOrthoSize * 2f);
-                float nearP = (ctrl.occlusionDepthCamera != null) ? ctrl.occlusionDepthCamera.nearClipPlane : 0.5f;
-                float farP = (ctrl.occlusionDepthCamera != null) ? Mathf.Max(120f, ctrl.occlusionDepthCamera.farClipPlane) : 140f;
+                float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
+                float farP = (srcOccCam != null) ? Mathf.Max(120f, srcOccCam.farClipPlane) : 140f;
                 Shader.SetGlobalVector("_UdonVRCSnow_OccOrigin", new Vector4(_lastCamOrigin.x, _lastCamOrigin.y, _lastCamOrigin.z, invDiam));
                 Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, ctrl.occlusionSurfaceBias, ctrl.occlusionVerticalSoftness));
-                Shader.SetGlobalTexture("_UdonVRCSnow_OccDepthTex", ctrl.occlusionDepthTexture);
-                float rtW = Mathf.Max(1f, (float)ctrl.occlusionDepthTexture.width);
-                float rtH = Mathf.Max(1f, (float)ctrl.occlusionDepthTexture.height);
+                Shader.SetGlobalTexture("_UdonVRCSnow_OccDepthTex", occRT);
+                float rtW = Mathf.Max(1f, (float)occRT.width);
+                float rtH = Mathf.Max(1f, (float)occRT.height);
                 Shader.SetGlobalVector("_UdonVRCSnow_OccDepthTex_TexelSize", new Vector4(1.0f / rtW, 1.0f / rtH, rtW, rtH));
             }
             else

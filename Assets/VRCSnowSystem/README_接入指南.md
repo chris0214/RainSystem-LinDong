@@ -1,12 +1,12 @@
-# VRCSnowSystem v1.1.0 — VRChat PCVR 世界美术 3 分钟快速接入指南
+# VRCSnowSystem v1.1.1 — VRChat PCVR 世界美术 3 分钟快速接入指南
 
-一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雪、积雪、1 米深雪、脚印、高清结冰窗与屋檐冰凌系统（零外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu) 命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
+一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雪、积雪、1 米深雪、脚印、高清结冰窗与屋檐冰凌系统（零外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu)（已同步至 `v1.4.2` 全链路自愈与一键地形标准）命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
 
 ---
 
 ## 一、3 分钟拖入任意 VRChat 世界
 
-1. **拖入主控预制体**：将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点；打开 **`Tools -> VRCSnow -> 控制面板`**，在「体检与导出」中一键补齐深度图方向光（`_CameraDepthTexture`）、绑定主光与检查分层。
+1. **拖入主控预制体**：将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点；打开 **`Tools -> VRCSnow -> 控制面板`**，若覆盖升级或解包后出现防漏雪相机/深度图引用丢失，控制面板顶部与「体检与导出」均会自动报错并提供 **「一键修复」**（同时内置编辑态与 UdonSharp 运行态自愈），还可一键补齐深度图方向光（`_CameraDepthTexture`）、绑定主光与检查分层。
 2. **一键给材质 / 场景物体赋予雪地效果（零门槛）**：
    - **方式 1：直接点材质球（适合快速批量处理）**  
      在 Project 窗口选中任意 `.mat` 材质球或文件夹，**右键 → `VRCSnow -> 一键赋予积雪材质 (原地升级)`**（或选「克隆为积雪材质」不改原文件；也可以在 Inspector 材质球右上角 `⋮` 菜单点击，或打开控制面板「**快速接入**」页直接拖入材质）。
@@ -18,7 +18,7 @@
      打开 **`Tools -> VRCSnow -> 快速接入与防雪区`**（或 Hierarchy 右键 `VRCSnow -> ...`），选中地面、建筑、屋顶或 Unity Terrain：
      - **叠加积雪层（保留原 Shader）**：专为 `lilToon` / `lilPBR` / `Poiyomi` / 自定义 Shader 设计，在物体下生成共享网格子物体（`VRCSnow/Overlay/SnowAccumOverlay`，`Layer 1`），不改动原材质，支持光照/点光源/星闪/踩雪脚印与屋顶自动防雪，随时可一键移除；
      - **转为积雪 PBR（替换 Shader）**：适合 `Standard` / 普通 PBR 材质，自动迁移为 `VRCSnow/Surface/LitSnowSurface`，零额外 DrawCall；
-     - **Unity 原生 Terrain**：选中地形直接点「**一键为选中 Terrain 应用 4 层地形积雪材质**」，自动绑定 `M_VRCSnow_SnowTerrain.mat` 并关闭 `Draw Instanced` 兼容开关。
+     - **Unity 原生 Terrain 一键开启积雪**：打开「快速接入」页自动识别场景未配置地形（或选中地形 / Hierarchy 右键 `VRCSnow -> 一键开启地形积雪` / Terrain 组件右上角 `⋮` 菜单），一键绑定 `M_VRCSnow_SnowTerrain.mat` 并关闭 `Draw Instanced`，**已刷好的草地/泥土/石子等全部地形贴图 100% 原样保留**，附带「选中材质调参」与「恢复默认」。
 3. **精准设置哪里积雪、哪里不积雪（四层工具开箱即用）**：
    - **整间房屋 / 走廊 / 凉亭不积雪 → 防雪空气墙（不限数量）**：普通实心屋顶自带自动防漏雪；半开放门廊或需要划定大面积无雪干区时，选中房间或地面点击 **「添加方形防雪空气墙 / 添加圆柱防雪区」**（自动按选中包围盒尺寸包裹生成），零阴影无碰撞体，进入 VRChat 后 100% 隐形，Scene 视图可开关青蓝半透预览并实时拖拽调整。
    - **透明玻璃屋顶 / 天窗 / 单面弧顶不漏雪 → 一键 1:1 封顶**：透明玻璃默认不写入深度图会导致室内下雪；控制面板「快速接入」与「体检与导出」会自动检出未封顶的透明屋顶，点 **「一键封顶」**（或选中屋顶网格点「贴合选中屋顶网格防漏雪」/ Hierarchy 右键 `VRCSnow -> 透明屋顶防漏雪封顶`）即可 1:1 同形封顶，完全透光、零阴影。

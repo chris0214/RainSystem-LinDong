@@ -475,7 +475,24 @@ namespace VRCSnow
 
         private void ConfigureOcclusionCameraInitial()
         {
+            // Runtime self-healing: recover child OverheadOcclusionCamera & targetTexture if Udon proxy refs were cleared during upgrade
+            if (occlusionDepthCamera == null)
+            {
+                Transform camT = transform.Find("OverheadOcclusionCamera");
+                if (camT != null)
+                {
+                    occlusionDepthCamera = camT.GetComponent<Camera>();
+                }
+            }
             if (occlusionDepthCamera == null) return;
+            if (!occlusionDepthCamera.gameObject.activeSelf)
+            {
+                occlusionDepthCamera.gameObject.SetActive(true);
+            }
+            if (occlusionDepthTexture == null && occlusionDepthCamera.targetTexture != null)
+            {
+                occlusionDepthTexture = occlusionDepthCamera.targetTexture;
+            }
             occlusionDepthCamera.orthographic = true;
             occlusionDepthCamera.orthographicSize = occlusionOrthoSize;
             occlusionDepthCamera.depth = -100f;

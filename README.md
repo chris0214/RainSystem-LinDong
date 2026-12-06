@@ -13,9 +13,10 @@
 
 ## 核心特性 (Features)
 
-- **美术 3 分钟开箱即用：一键赋予雪地材质 + 精准设置哪里积雪 / 哪里不积雪（对标 `RainSystem-XinYu v1.4.1`）**：
+- **美术 3 分钟开箱即用：一键赋予雪地材质/地形 + 屋顶防漏雪全链路自愈 + 精准设置哪里积雪 / 哪里不积雪（同步 `RainSystem-XinYu v1.4.2`）**：
   - **一键给材质/文件夹赋予雪地**：在 Project 窗口右键 `.mat` 或文件夹，或在 `Tools → VRCSnow → 快速接入与防雪区` 拖入材质，一键保留原贴图/法线/UV 与色彩并自动补全 4 张雪效贴图（提供「通用地面/屋顶」「踩雪主干道」「墙面/立柱」「植物/树叶」四档，内嵌只读材质自动克隆并替换场景引用）；
-  - **双模式场景物体与地形接入**：支持 **非破坏式积雪叠加层（`VRCSnow/Overlay/SnowAccumOverlay`，100% 保留 `lilToon` / `Poiyomi` / 自定义 Shader）** 与 **一键转积雪 PBR（零额外 DrawCall）**，同时支持一键为选中 Unity Terrain 绑定 4 层地形积雪材质；
+  - **双模式场景物体与 Unity Terrain 一键接入**：支持 **非破坏式积雪叠加层（`VRCSnow/Overlay/SnowAccumOverlay`，100% 保留 `lilToon` / `Poiyomi` / 自定义 Shader）** 与 **一键转积雪 PBR（零额外 DrawCall）**；自动识别场景未配置 `Terrain`（支持面板、Hierarchy 右键与 Terrain 组件 `⋮` 菜单），**100% 保留已刷地形贴图**，支持「选中材质调参」与「恢复默认」；
+  - **屋顶防漏雪引用丢失一键修复与全链路自愈**：覆盖升级/解包后若 `OverheadOcclusionCamera` 或 `RT_VRCSnow_HeightDepth` 引用丢失，控制面板顶部与体检窗口直接提示精准原因并支持 **「一键修复」**，同时具备编辑态与 UdonSharp 运行态自动找回自愈；
   - **四层防雪/积雪区域控制**：无限数量 **方形/圆柱防雪空气墙 (`NoSnowBlocker`)**（选中房间自动按包围盒包裹生成、零阴影、VRChat 内 100% 隐形）、**自动检测透明玻璃屋顶/天窗并一键 1:1 贴合封顶**、**单物体积雪开关**（禁止积雪 / 随屋顶 / 无视屋顶强制积雪），以及最多 4 个 **3D 局部软边融雪盒 (`VRCSnowMaskZone`)**（适合篝火/壁炉/温泉）。
 - **72,000 片单 Draw Call 双壳暴风雪 + 6 层视差雪幕**：单次 Draw Call 渲染 72,000 片 GPU 涡流雪花（56% 高密近景盒 + 44% 广阔中远景盒），支持 `0.2x ~ 6.0x` 无极暴风雪密度缩放，叠加 6 层远近景视差雪幕与天顶层。
 - **全局积雪覆盖率/厚度双控 + 0 ~ 1.0 米物理深雪与双行走模式**：一键切换「薄霜轻覆 / 斑驳石板 / 100% 铺满 / 1 米特厚深雪」；支持「趟雪埋腿开深沟（最深 `0.88m` 3D 雪沟）」与「踩在厚雪顶上（自适应斜坡雪顶碰撞体）」，联动 4 层地形与 3D 屋顶雪帽长厚。
@@ -40,7 +41,7 @@
 ## 快速安装 (Quick Start)
 
 ### 方式 A：导入 Release `.unitypackage`（推荐）
-1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.1.0-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
+1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.1.1-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
 2. 在你的 VRChat Unity 工程中通过 `Assets → Import Package → Custom Package...` 导入（内置 [README_接入指南.md](Assets/VRCSnowSystem/README_接入指南.md)）。
 3. 将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点。
 4. 打开菜单 **`Tools → VRCSnow → 控制面板`**：

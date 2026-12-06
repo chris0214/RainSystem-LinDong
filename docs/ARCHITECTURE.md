@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.0.1 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.1.0 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 
@@ -25,7 +25,7 @@
 
 ---
 
-## 2. Shader Suite (14 Self-Contained PCVR / Single-Pass Stereo Shaders)
+## 2. Shader Suite (15 Self-Contained PCVR / Single-Pass Stereo Shaders)
 
 | Shader Name | File | Purpose & PCVR Design Notes |
 | :--- | :--- | :--- |
@@ -35,6 +35,7 @@
 | `VRCSnow/Atmosphere/VolumetricSnowFog` | `VRCSnow_VolumetricSnowFog.shader` | 64² spectral blue-noise 3D Raymarch snow mist + ground spindrift (28/16 desktop, 20/14 VR stereo steps) + analytical far fog + indoor `<6.5m` early-out |
 | `VRCSnow/Atmosphere/DriftingSnow` | `VRCSnow_DriftingSnow.shader` | Optional legacy billboard ground spindrift (OFF by default; falls back safely when roof occlusion is off) |
 | `VRCSnow/Surface/LitSnowSurface` | `VRCSnow_SnowSurface.shader` | Standard PBR world snow: Triplanar, windward buildup, crevice-first fill, snow velvet, Chermain (2020) glint BRDF, optional vertex footprint sink & `UNITY_PASS_META` guard |
+| `VRCSnow/Overlay/SnowAccumOverlay` | `VRCSnow_SnowOverlay.shader` | Non-destructive transparent snow overlay (`Queue=Transparent-50`, `Layer 1`, `Offset -1, -1`) preserving `lilToon` / `Poiyomi` / custom shaders; supports SH + sun + `VERTEXLIGHT_ON` 4-point lights + lightweight `ForwardAdd`, Chermain glints, footprints & roof/blocker/mask-zone occlusion |
 | `VRCSnow/Surface/LitSnowTessellated` | `VRCSnow_InteractiveSnowBed.shader` | DX11 adaptive footprint tessellation + 0~1.0m deep physical snow blanket with finite-difference slope normals & `UNITY_PASS_META` guard |
 | `VRCSnow/Terrain/LitSnowTerrain` | `VRCSnow_TerrainSnowSurface.shader` | 4-splat Unity Terrain snow sharing `_Splat0` & `_SnowMaskTex` samplers (**6 / 16 explicit D3D11 samplers** — safe under Lightmap + Shadowmask + Realtime GI), `addshadow` & 1m deep snow lofting |
 | `VRCSnow/Foliage/LitSnowFoliage` | `VRCSnow_SnowFoliage.shader` | Double-sided cutout foliage with snow-weight branch droop, smooth wind sway, top snow cap & `UNITY_PASS_META` guard |
@@ -42,7 +43,7 @@
 | `VRCSnow/Props/FrostedWindow` | `VRCSnow_FrostedWindow.shader` | 2048px HD crack-free frozen window ice, 2-layer Snell ice-slab parallax, deterministic 13-tap bokeh, axis-separated wood-frame guard, single-pass zero-flicker |
 | `VRCSnow/Props/RefractiveIcicle` | `VRCSnow_Icicle.shader` | Single-pass zero-flicker refractive VDB icicle curtains with per-vertex `TEXCOORD1` eave-root melt scaling, `DisableBatching` & `clip(alpha - 0.004)` |
 | `VRCSnow/Internal/FootprintAccumulate` | `VRCSnow_FootprintAccumulate.shader` | Double-buffered `VRCGraphics.Blit` footprint heightfield accumulator with `_MainTex_TexelSize` diffusion & quantized snowfall refill |
-| `VRCSnow/Utility/NoSnowBlocker` | `VRCSnow_NoSnowBlocker.shader` | Invisible dry/wet separation anti-snow air-wall (writes only to overhead depth camera, 0 shadows, Game/VRChat invisible, SceneView cyan preview) |
+| `VRCSnow/Utility/NoSnowBlocker` | `VRCSnow_NoSnowBlocker.shader` | Invisible dry/wet separation anti-snow air-wall (writes only to overhead depth camera, 0 shadows, Game/VRChat invisible, SceneView cyan preview with `Offset -1, -1` for 1:1 glass roof sealing) |
 
 ---
 
@@ -50,4 +51,5 @@
 
 - **Offline Houdini 22 / NumPy Bakers**: See [Tools/Houdini/README.md](../Tools/Houdini/README.md) for the exact 4-script ownership matrix (`bake_vrc_snow_houdini.py` → `v2` → `v14` → `v15`). All scripts guard `hou.isUIAvailable()` to prevent clearing an open Houdini GUI scene.
 - **In-Unity Non-Destructive Builder**: `Assets/VRCSnowSystem/Editor/VRCSnowAssetBuilder.cs` creates missing procedural meshes, RTs, materials, and prefabs while preserving existing user material/prefab customizations (explicit reset lives under `Tools → VRCSnow → 重置默认材质与预制体（覆盖）`).
+- **Artist Turnkey Quick Setup (`VRCSnowQuickSetupTool.cs`)**: Provides 1-click `.mat`/folder snow conversion (with automatic embedded-material cloning & scene swap), dual-mode scene object snow application (non-destructive `SnowAccumOverlay` for `lilToon`/`Poiyomi`/custom shaders vs PBR conversion + 1-click `Terrain` setup), unlimited Box/Cylinder `NoSnowBlocker` zones with smart selection bounds wrapping, auto-detected 1:1 transparent glass roof sealing, per-object snow overrides (Block / Follow Roof / Force Snow), and 3D soft-edge melt zones (`VRCSnowMaskZone`).
 - **Multiplayer UdonSharp Sync**: `VRCSnowWeatherController` uses `BehaviourSyncMode.Manual` (0 continuous bandwidth), instant late-joiner first-packet snapping, round-robin stationary-filtered remote footprint stamping, and `SendCustomEvent("ApplySyncedEditorState")` for Play Mode / ClientSim editor tooling.

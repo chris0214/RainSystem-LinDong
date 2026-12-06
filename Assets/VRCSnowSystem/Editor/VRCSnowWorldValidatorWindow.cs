@@ -44,7 +44,8 @@ namespace VRCSnow.Editor
             Texture2D iceNormTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_GroundIce_N.png");
             Texture2D winIceMaskTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_WindowIce_Masks.png");
             Texture2D winIceNormTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_WindowIce_N.png");
-            if (rigPrefab == null || volTex == null || fpA == null || fpB == null || bnTex == null || glintTex == null || iceMaskTex == null || iceNormTex == null || winIceMaskTex == null || winIceNormTex == null)
+            Material snowOverlayMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_SnowOverlay.mat");
+            if (rigPrefab == null || volTex == null || fpA == null || fpB == null || bnTex == null || glintTex == null || iceMaskTex == null || iceNormTex == null || winIceMaskTex == null || winIceNormTex == null || snowOverlayMat == null)
             {
                 _checks.Add(new CheckItem
                 {
@@ -282,6 +283,61 @@ namespace VRCSnow.Editor
                         });
                     }
                 }
+
+                // 7. Unsealed transparent glass roofs / skylights check (v1.1.0, matching RainSystem-XinYu v1.4.1)
+                List<MeshRenderer> unsealedRoofs = VRCSnowQuickSetupDrawer.FindUnsealedTransparentRoofs();
+                if (unsealedRoofs.Count > 0)
+                {
+                    List<MeshRenderer> capturedRoofs = unsealedRoofs;
+                    _checks.Add(new CheckItem
+                    {
+                        Title = "透明玻璃屋顶 / 天窗防漏雪检查",
+                        Status = VRCSnowEditorUI.StatusKind.Warning,
+                        Detail = $"检测到 {unsealedRoofs.Count} 个未封顶的透明屋顶/天窗（如 {unsealedRoofs[0].gameObject.name}），透明材质默认不写入屋顶深度图会导致室内漏雪。",
+                        FixButtonLabel = "一键 1:1 封顶",
+                        FixAction = () =>
+                        {
+                            VRCSnowQuickSetupDrawer.ApplyGlassRoofBlockerToTargets(capturedRoofs);
+                            RunScan();
+                        }
+                    });
+                }
+
+                // 8. SnowAccumOverlay layer protection check (must stay on Layer 1 so overlays never self-occlude!)
+                List<GameObject> badOverlays = new List<GameObject>();
+                foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>(true))
+                {
+                    if (r == null || !r.gameObject.scene.IsValid()) continue;
+                    Material m = r.sharedMaterial;
+                    if (m != null && m.shader != null && m.shader.name == VRCSnowQuickSetupDrawer.OverlayShaderName && r.gameObject.layer != 1)
+                    {
+                        badOverlays.Add(r.gameObject);
+                    }
+                }
+                if (badOverlays.Count > 0)
+                {
+                    List<GameObject> capturedOvs = badOverlays;
+                    _checks.Add(new CheckItem
+                    {
+                        Title = "积雪叠加层分层保护 (Layer 1)",
+                        Status = VRCSnowEditorUI.StatusKind.Warning,
+                        Detail = $"检测到 {badOverlays.Count} 个 SnowAccumOverlay 叠加层不在 Layer 1 (TransparentFX)，可能被防漏雪深度相机自遮挡。",
+                        FixButtonLabel = "一键修正叠加层",
+                        FixAction = () =>
+                        {
+                            for (int k = 0; k < capturedOvs.Count; k++)
+                            {
+                                GameObject go = capturedOvs[k];
+                                if (go == null) continue;
+                                Undo.RecordObject(go, "VRCSnow Fix Overlay Layer");
+                                go.layer = 1;
+                                PrefabUtility.RecordPrefabInstancePropertyModifications(go);
+                                EditorSceneManager.MarkSceneDirty(go.scene);
+                            }
+                            RunScan();
+                        }
+                    });
+                }
             }
         }
 
@@ -358,6 +414,11 @@ namespace VRCSnow.Editor
                 return true;
             }
             if (!includeDemo && assetPath.StartsWith(VRCSnowAssetBuilder.PrefabDir + "/GeneratedEaves", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (!includeDemo && (assetPath.StartsWith(VRCSnowAssetBuilder.MatDir + "/Converted", StringComparison.OrdinalIgnoreCase)
+                || assetPath.StartsWith(VRCSnowAssetBuilder.MatDir + "/CustomOverlays", StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }

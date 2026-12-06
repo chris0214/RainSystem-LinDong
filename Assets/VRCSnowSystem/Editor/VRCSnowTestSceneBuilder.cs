@@ -108,7 +108,7 @@ namespace VRCSnow.Editor
         }
 
         /// <summary>
-        /// Batchmode entry point for auditing all 14 shaders and exporting the clean Core .unitypackage release (no Demo).
+        /// Batchmode entry point for auditing all 15 shaders and exporting the clean Core .unitypackage release (no Demo).
         /// (-executeMethod VRCSnow.Editor.VRCSnowTestSceneBuilder.BuildAndExportOpenSourceReleaseBatch)
         /// </summary>
         public static void BuildAndExportOpenSourceReleaseBatch()

@@ -135,14 +135,54 @@ namespace VRCSnow.Editor
             return expanded;
         }
 
-        public static void DrawDivider()
+        public static bool DrawSubFoldout(string stateKey, string title, bool defaultOpen = false)
+        {
+            string fullKey = "VRCSnow_Sub_" + stateKey;
+            bool isOpen = SessionState.GetBool(fullKey, defaultOpen);
+            bool nextOpen = EditorGUILayout.Foldout(isOpen, title, true);
+            if (nextOpen != isOpen)
+            {
+                SessionState.SetBool(fullKey, nextOpen);
+            }
+            return nextOpen;
+        }
+
+        public static void DrawSubHeader(string title)
         {
             EditorGUILayout.Space(3f);
+            EditorGUILayout.LabelField(title, EditorStyles.miniBoldLabel);
+        }
+
+        public static int DrawSegmentedButtons(int activeIndex, GUIContent[] items, float height = 22f)
+        {
+            int clicked = -1;
+            EditorGUILayout.BeginHorizontal();
+            for (int i = 0; i < items.Length; i++)
+            {
+                GUIStyle style = items.Length == 1
+                    ? EditorStyles.miniButton
+                    : (i == 0 ? EditorStyles.miniButtonLeft
+                        : (i == items.Length - 1 ? EditorStyles.miniButtonRight : EditorStyles.miniButtonMid));
+
+                bool wasActive = (i == activeIndex);
+                bool nextActive = GUILayout.Toggle(wasActive, items[i], style, GUILayout.Height(height));
+                if (nextActive && !wasActive)
+                {
+                    clicked = i;
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+            return clicked;
+        }
+
+        public static void DrawDivider(float verticalPadding = 3f)
+        {
+            EditorGUILayout.Space(verticalPadding);
             Rect r = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
             EditorGUI.DrawRect(r, EditorGUIUtility.isProSkin
                 ? new Color(0.28f, 0.29f, 0.31f, 1f)
                 : new Color(0.72f, 0.73f, 0.75f, 1f));
-            EditorGUILayout.Space(3f);
+            EditorGUILayout.Space(verticalPadding);
         }
     }
 }

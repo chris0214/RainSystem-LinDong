@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.0.1";
+        public const string ReleaseVersion = "v1.1.0";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -279,6 +279,29 @@ namespace VRCSnow.Editor
             {
                 m.SetColor("_EditorColor", new Color(0.38f, 0.82f, 1.0f, 0.16f));
                 m.SetColor("_EditorEdgeColor", new Color(0.58f, 0.92f, 1.0f, 0.78f));
+            });
+
+            CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_SnowOverlay.mat", "VRCSnow/Overlay/SnowAccumOverlay", m =>
+            {
+                if (surfaceMasks != null) m.SetTexture("_SnowMaskTex", surfaceMasks);
+                if (surfaceNormal != null) m.SetTexture("_SnowNormalTex", surfaceNormal);
+                if (powderMicroN != null) m.SetTexture("_SnowPowderNormalTex", powderMicroN);
+                if (glintDict != null) m.SetTexture("_SnowGlintDictTex", glintDict);
+                m.SetFloat("_OverlayOpacity", 1.0f);
+                m.SetFloat("_UseRoofOcclusion", 1.0f);
+                m.SetFloat("_UseTriplanar", 1.0f);
+                m.SetFloat("_SnowScale", 0.14f);
+                m.SetFloat("_SnowCoverage", 1.05f);
+                m.SetFloat("_SnowThickness", 1.0f);
+                m.SetFloat("_SlopeCutoff", 0.28f);
+                m.SetFloat("_SlopeFalloff", 0.32f);
+                m.SetFloat("_WindBuildupMul", 0.85f);
+                m.SetFloat("_TransitionSharpness", 5.4f);
+                m.SetFloat("_BreakupIntensity", 0.56f);
+                m.SetFloat("_CreviceFill", 0.55f);
+                ApplyCalibratedMatteSnowProps(m, false);
+                m.SetFloat("_ContactEdgeDarken", 0.38f);
+                m.SetFloat("_FootprintStrength", 0.85f);
             });
 
             CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_GroundIce.mat", "VRCSnow/Surface/GroundIcePuddle", m =>

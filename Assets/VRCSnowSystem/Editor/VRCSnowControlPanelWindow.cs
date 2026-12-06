@@ -12,12 +12,13 @@ namespace VRCSnow.Editor
     /// </summary>
     public class VRCSnowControlPanelWindow : EditorWindow
     {
-        private static readonly string[] TabTitles = { "天气与画面", "材质与防雪区", "屋檐冰凌拉线", "体检与导出" };
+        private static readonly string[] TabTitles = { "天气与画面", "快速接入", "屋檐冰凌拉线", "体检与导出" };
         private static readonly string[] QualityLabels = { "极致 (Ultra)", "均衡 (Balanced)", "VR 轻量 (Lite)" };
         private static readonly string[] CloudSkyLabels = { "独立运行", "驱动 CloudSky", "跟随 CloudSky" };
 
         private int _activeTab;
         private Vector2 _scroll;
+        private readonly VRCSnowQuickSetupDrawer _quickSetup = new VRCSnowQuickSetupDrawer();
         private readonly VRCSnowValidatorDrawer _validator = new VRCSnowValidatorDrawer();
         private readonly VRCSnowEaveIcicleDrawer _eaveIcicleDrawer = new VRCSnowEaveIcicleDrawer();
 
@@ -44,6 +45,11 @@ namespace VRCSnow.Editor
         {
             SceneView.duringSceneGui -= HandleSceneGUI;
             _eaveIcicleDrawer.CancelPickMode();
+        }
+
+        private void OnSelectionChange()
+        {
+            Repaint();
         }
 
         private void HandleSceneGUI(SceneView sv)
@@ -338,161 +344,79 @@ namespace VRCSnow.Editor
 
         private void DrawMaterialsAndMasksTab()
         {
-            VRCSnowWeatherController ctrl = VRCSnowSceneViewPreview.GetCachedController();
-
-            // 0. VRCRain v1.4.0 Style Invisible Anti-Snow Air-Wall Blockers (Unlimited Count, Zero Shadows!)
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("防雪空气墙 (NoSnowBlocker — 干湿分离，无数量上限)", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("借鉴 VRCRain v1.4.0 干湿分离机制：仅写入防漏雪深度相机，游戏与 VRChat 中完全隐形、零阴影，适合玻璃天窗、透明雨棚、异形门廊或任意室内干区。", VRCSnowEditorUI.WordWrapMiniStyle);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("新建防雪空气墙 (NoSnowBlocker)", GUILayout.Height(24f)))
-            {
-                CreateNoSnowBlockerMenu();
-            }
-            bool nextBlockers = GUILayout.Toggle(
-                VRCSnowSceneViewPreview.ShowBlockersInEditor,
-                "Scene 显示空气墙",
-                EditorStyles.miniButton,
-                GUILayout.Width(112f),
-                GUILayout.Height(24f));
-            if (nextBlockers != VRCSnowSceneViewPreview.ShowBlockersInEditor)
-            {
-                VRCSnowSceneViewPreview.ShowBlockersInEditor = nextBlockers;
-            }
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.EndVertical();
+            // 1. Unified Artist Quick Setup: 1-Click Material Snow, Dual-Mode Object/Terrain Snow,
+            //    Unlimited NoSnowBlockers, Glass Roof 1:1 Sealing, Per-Object Snow Rules & 3D Melt Boxes!
+            _quickSetup.DrawGUI();
 
             VRCSnowEditorUI.DrawDivider();
 
-            // 0b. Random Sloped-Roof & Eave Snow-Powder Shedding (v1.7)
+            // 2. Random Sloped-Roof & Eave Snow-Powder Shedding (collapsible to keep Quick Setup clean)
             VRCSnowRoofSnowShed[] sceneSheds = UnityEngine.Object.FindObjectsOfType<VRCSnowRoofSnowShed>();
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("斜坡屋顶随机落雪粉 (RoofSnowShed — 场景已有 " + sceneSheds.Length + " 处)", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("摆放在屋檐或斜坡边缘后，每隔数秒随机释放双层雪块+雪粉雾，风速越大触发越频密并自动顺风飘散。", VRCSnowEditorUI.WordWrapMiniStyle);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("新建屋顶随机落雪粉 (RoofSnowShed)", GUILayout.Height(24f)))
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelRoofShed", "斜坡屋顶随机落雪粉 (RoofSnowShed — 场景已有 " + sceneSheds.Length + " 处)", false))
             {
-                CreateRoofSnowShedMenu();
-            }
-            using (new EditorGUI.DisabledScope(!Application.isPlaying || sceneSheds.Length == 0))
-            {
-                if (GUILayout.Button("立即触发落雪粉", EditorStyles.miniButton, GUILayout.Width(104f), GUILayout.Height(24f)))
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                EditorGUILayout.LabelField("摆放在屋檐或斜坡边缘后，每隔数秒随机释放双层雪块+雪粉雾，风速越大触发越频密并自动顺风飘散。", VRCSnowEditorUI.WordWrapMiniStyle);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("新建屋顶随机落雪粉 (RoofSnowShed)", GUILayout.Height(24f)))
                 {
-                    for (int i = 0; i < sceneSheds.Length; i++)
+                    CreateRoofSnowShedMenu();
+                }
+                using (new EditorGUI.DisabledScope(!Application.isPlaying || sceneSheds.Length == 0))
+                {
+                    if (GUILayout.Button("立即触发落雪粉", EditorStyles.miniButton, GUILayout.Width(104f), GUILayout.Height(24f)))
                     {
-                        if (sceneSheds[i] != null) sceneSheds[i].TriggerShedNow();
+                        for (int i = 0; i < sceneSheds.Length; i++)
+                        {
+                            if (sceneSheds[i] != null) sceneSheds[i].TriggerShedNow();
+                        }
                     }
                 }
-            }
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.EndVertical();
-
-            VRCSnowEditorUI.DrawDivider();
-
-            // 1. Custom 3D Exclusion / Melt Mask Zones
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("3D 排除 / 融雪盒管理（对标 EasySnow Mask，最多 4 个）", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("可用于手动清空暖廊、半开放门厅、壁炉或篝火周围的积雪与落雪。", VRCSnowEditorUI.WordWrapMiniStyle);
-
-            if (GUILayout.Button("在场景中心新建一个 3D 排除盒并自动绑定", GUILayout.Height(24f)))
-            {
-                CreateAndBindMaskZone(ctrl);
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.EndVertical();
             }
 
-            if (ctrl != null && ctrl.maskZones != null && ctrl.maskZones.Length > 0)
-            {
-                for (int i = 0; i < ctrl.maskZones.Length; i++)
-                {
-                    VRCSnowMaskZone z = ctrl.maskZones[i];
-                    EditorGUILayout.BeginHorizontal();
-                    GUILayout.Label("槽位 " + i + ":", GUILayout.Width(48f));
-                    EditorGUI.BeginDisabledGroup(true);
-                    EditorGUILayout.ObjectField(z, typeof(VRCSnowMaskZone), true);
-                    EditorGUI.EndDisabledGroup();
-                    if (z != null && GUILayout.Button("选中", EditorStyles.miniButton, GUILayout.Width(44f)))
-                    {
-                        Selection.activeGameObject = z.gameObject;
-                        SceneView.FrameLastActiveSceneView();
-                    }
-                    EditorGUILayout.EndHorizontal();
-                }
-            }
-            EditorGUILayout.EndVertical();
-
-            VRCSnowEditorUI.DrawDivider();
-
-            // 2. Auto-Discover & Batch-Tune All Scene LitSnowSurface / LitSnowTerrain Materials
+            // 3. Auto-Discover & Batch-Tune All Scene LitSnowSurface / LitSnowTerrain / SnowAccumOverlay Materials
             List<Material> snowMats = CollectSceneSnowMaterials();
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("场景积雪材质批量同步（已发现 " + snowMats.Count + " 个材质）", EditorStyles.boldLabel);
-
-            if (snowMats.Count == 0)
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelBatchSnowMats", "场景积雪材质批量同步（已发现 " + snowMats.Count + " 个材质）", false))
             {
-                EditorGUILayout.LabelField("当前场景中尚未发现使用 LitSnowSurface 或 LitSnowTerrain 的材质。可将建筑材质 Shader 切换为 VRCSnow/Surface/LitSnowSurface。", VRCSnowEditorUI.WordWrapMiniStyle);
-            }
-            else
-            {
-                if (GUILayout.Button("一键为全部积雪材质补全公用贴图", GUILayout.Height(24f)))
+                EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                if (snowMats.Count == 0)
                 {
-                    for (int i = 0; i < snowMats.Count; i++)
+                    EditorGUILayout.LabelField("当前场景中尚未发现使用 LitSnowSurface / LitSnowTerrain / SnowAccumOverlay 的材质。可使用上方「一键赋予雪地效果」快速接入。", VRCSnowEditorUI.WordWrapMiniStyle);
+                }
+                else
+                {
+                    if (GUILayout.Button("一键为全部积雪材质补全公用贴图", GUILayout.Height(24f)))
                     {
-                        VRCSnowSurfaceShaderGUI.AutoFillSnowTextures(snowMats[i]);
+                        for (int i = 0; i < snowMats.Count; i++)
+                        {
+                            VRCSnowSurfaceShaderGUI.AutoFillSnowTextures(snowMats[i]);
+                        }
+                    }
+
+                    Material refMat = snowMats[0];
+                    DrawBatchFloatSlider(snowMats, refMat, "_SnowCoverage", "批量积雪覆盖倍率", 0f, 2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_SnowThickness", "批量积雪厚度倍率", 0f, 2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_WindBuildupMul", "批量迎风面积雪", 0f, 1.5f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_BreakupIntensity", "批量雪边破型强度", 0f, 1.2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_CreviceFill", "批量缝隙优先填充", 0f, 1f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_GlimmerIntensity", "批量 VR 雪晶星闪", 0f, 2.5f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_SubsurfaceStrength", "批量冰蓝次表面散射", 0f, 2f);
+
+                    EditorGUILayout.Space(4f);
+                    if (GUILayout.Button("保存所有材质修改", GUILayout.Height(24f)))
+                    {
+                        AssetDatabase.SaveAssets();
                     }
                 }
-
-                Material refMat = snowMats[0];
-                DrawBatchFloatSlider(snowMats, refMat, "_SnowCoverage", "批量积雪覆盖倍率", 0f, 2f);
-                DrawBatchFloatSlider(snowMats, refMat, "_SnowThickness", "批量积雪厚度倍率", 0f, 2f);
-                DrawBatchFloatSlider(snowMats, refMat, "_WindBuildupMul", "批量迎风面积雪", 0f, 1.5f);
-                DrawBatchFloatSlider(snowMats, refMat, "_BreakupIntensity", "批量雪边破型强度", 0f, 1.2f);
-                DrawBatchFloatSlider(snowMats, refMat, "_CreviceFill", "批量缝隙优先填充", 0f, 1f);
-                DrawBatchFloatSlider(snowMats, refMat, "_GlimmerIntensity", "批量 VR 雪晶星闪", 0f, 2.5f);
-                DrawBatchFloatSlider(snowMats, refMat, "_SubsurfaceStrength", "批量冰蓝次表面散射", 0f, 2f);
-
-                EditorGUILayout.Space(4f);
-                if (GUILayout.Button("保存所有材质修改", GUILayout.Height(24f)))
-                {
-                    AssetDatabase.SaveAssets();
-                }
+                EditorGUILayout.EndVertical();
             }
-            EditorGUILayout.EndVertical();
         }
 
         [MenuItem("Tools/VRCSnow/创建防雪空气墙 (NoSnowBlocker)", false, 12)]
         public static void CreateNoSnowBlockerMenu()
         {
-            GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.NoSnowBlockerPrefabPath);
-            GameObject go;
-            if (pf != null)
-            {
-                go = (GameObject)PrefabUtility.InstantiatePrefab(pf);
-            }
-            else
-            {
-                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
-                go.transform.localScale = new Vector3(4.5f, 0.12f, 4.5f);
-                Material mat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_NoSnowBlocker.mat");
-                MeshRenderer mr = go.GetComponent<MeshRenderer>();
-                if (mr != null)
-                {
-                    if (mat != null) mr.sharedMaterial = mat;
-                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
-                }
-            }
-
-            go.name = "VRCSnow_NoSnowBlocker";
-            go.layer = 0; // Default layer so OverheadOcclusionCamera renders its depth!
-            SceneView sv = SceneView.lastActiveSceneView;
-            Vector3 pos = (sv != null) ? (sv.pivot + Vector3.up * 2.8f) : new Vector3(0f, 3.2f, 0f);
-            go.transform.position = pos;
-
-            Undo.RegisterCreatedObjectUndo(go, "Create VRCSnow NoSnowBlocker");
-            Selection.activeGameObject = go;
-            VRCSnowSceneViewPreview.ShowBlockersInEditor = true;
-            VRCSnowSceneViewPreview.MarkDirty();
-            SceneView.RepaintAll();
+            VRCSnowQuickSetupDrawer.CreateNoSnowZone(false);
         }
 
         [MenuItem("Tools/VRCSnow/创建屋顶随机落雪粉 (RoofSnowShed)", false, 13)]
@@ -519,46 +443,6 @@ namespace VRCSnow.Editor
             Undo.RegisterCreatedObjectUndo(go, "Create VRCSnow RoofSnowShed");
             Selection.activeGameObject = go;
             SceneView.RepaintAll();
-        }
-
-        private static void CreateAndBindMaskZone(VRCSnowWeatherController ctrl)
-        {
-            GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.MaskZonePrefabPath);
-            GameObject go = (pf != null)
-                ? (GameObject)PrefabUtility.InstantiatePrefab(pf)
-                : new GameObject("VRCSnowMaskZone");
-
-            SceneView sv = SceneView.lastActiveSceneView;
-            go.transform.position = (sv != null) ? sv.pivot : Vector3.zero;
-            VRCSnowMaskZone zone = VRCSnowAssetBuilder.AttachUdonComponent<VRCSnowMaskZone>(go);
-            Undo.RegisterCreatedObjectUndo(go, "Create VRCSnowMaskZone");
-
-            if (ctrl != null)
-            {
-                List<VRCSnowMaskZone> list = new List<VRCSnowMaskZone>();
-                if (ctrl.maskZones != null)
-                {
-                    for (int i = 0; i < ctrl.maskZones.Length; i++)
-                    {
-                        if (ctrl.maskZones[i] != null) list.Add(ctrl.maskZones[i]);
-                    }
-                }
-                if (list.Count < 4)
-                {
-                    Undo.RecordObject(ctrl, "Bind VRCSnowMaskZone");
-                    list.Add(zone);
-                    ctrl.maskZones = list.ToArray();
-                    EditorUtility.SetDirty(ctrl);
-                    UdonSharpEditorUtility.CopyProxyToUdon(ctrl);
-                    VRCSnowSceneViewPreview.MarkDirty();
-                }
-                else
-                {
-                    EditorUtility.DisplayDialog("槽位已满", "最多同时绑定 4 个 3D 排除盒，新物体已创建但未自动加入槽位。", "知道了");
-                }
-            }
-
-            Selection.activeGameObject = go;
         }
 
         private static List<Material> CollectSceneSnowMaterials()
@@ -592,7 +476,8 @@ namespace VRCSnow.Editor
             string sName = mat.shader.name;
             if (sName == "VRCSnow/Surface/LitSnowSurface"
                 || sName == "VRCSnow/Surface/LitSnowTessellated"
-                || sName == "VRCSnow/Terrain/LitSnowTerrain")
+                || sName == "VRCSnow/Terrain/LitSnowTerrain"
+                || sName == "VRCSnow/Overlay/SnowAccumOverlay")
             {
                 unique.Add(mat);
                 list.Add(mat);

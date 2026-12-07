@@ -355,8 +355,9 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
                         float driftRatio = (sigma > 1e-5) ? saturate(driftSigma / sigma) : 0.0;
 
                         float hTint = saturate(1.0 - relH / 28.0);
-                        // Local Scene Illumination: VRC Light Volumes v2/v3 (zero cost when absent) + Unity Light Probes + Vertex Halos
-                        float3 localIrr = VRCSnow_SampleLocalSceneRadiance(sp);
+                        // Spatial Local Scene Illumination: VRC Light Volumes v2/v3 3D voxel field + VRCLV dynamic lights + Vertex Halos
+                        // Uses spatial-only VRCLV sampler so non-VRCLV worlds NEVER bleed a single room probe or stale DX12 SH across the 260m sky!
+                        float3 localIrr = VRCSnow_SampleSpatialVolumeRadianceOnly(sp);
                         float3 localTint = (localIrr / (1.0 + localIrr * 0.50)) * (_LocalLightTintStrength * (0.42 + 0.50 * driftRatio));
                         float3 vrclvDyn = VRCSnow_EvalVRCLV_DynamicLights(sp, -rayDir, 0.48, 6u);
                         float3 vtxLamp = VRCSnow_EvalFogPointHalos(sp);

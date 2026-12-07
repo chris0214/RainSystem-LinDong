@@ -677,10 +677,20 @@ inline float VRCSnow_VRCLV_EdgeMask(float3 localUVW, uint volId)
     return fade.x * fade.y * fade.z;
 }
 
-// Samples local baked 3D radiance (VRCLV 3D Voxel Atlas when active, or Unity Light Probes L0 otherwise)
+// Strictly guarded Light Probe / Ambient fallback: NEVER reads stale unity_SHAr/g/b when LIGHTPROBE_SH is inactive (fixes DX12/Bakery flicker!)
+inline float3 VRCSnow_SafeUnityProbeOrAmbient()
+{
+    #if defined(LIGHTPROBE_SH)
+        return max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    #else
+        return max(float3(0.0, 0.0, 0.0), UNITY_LIGHTMODEL_AMBIENT.rgb);
+    #endif
+}
+
+// Samples local baked 3D radiance (VRCLV 3D Voxel Atlas when active, or guarded Light Probes / Ambient otherwise)
 inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
 {
-    float3 probeL0 = max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    float3 probeL0 = VRCSnow_SafeUnityProbeOrAmbient();
     float3 accum = probeL0;
 
     [branch] if (_UdonLightVolumeEnabled > 0.5)
@@ -759,6 +769,18 @@ inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
     return max(float3(0.0, 0.0, 0.0), accum);
 }
 
+// Spatial-only VRCLV 3D Voxel radiance for world-scale atmospheric volumes (VolumetricSnowFog).
+// Never smears a single-point Unity Light Probe (or stale SH register on DX12) across the entire 260m sky!
+inline float3 VRCSnow_SampleSpatialVolumeRadianceOnly(float3 worldPos)
+{
+    float3 res = float3(0.0, 0.0, 0.0);
+    [branch] if (_UdonLightVolumeEnabled > 0.5)
+    {
+        res = VRCSnow_SampleLocalSceneRadiance(worldPos);
+    }
+    return res;
+}
+
 // Samples VRCLV dynamic Point / Spot / Area lights for winter snow-mist & aerial snowflake scattering
 inline float3 VRCSnow_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)
 {
@@ -820,7 +842,16 @@ inline float3 VRCSnow_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToC
 
 inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
 {
-    return max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    #if defined(LIGHTPROBE_SH)
+        return max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    #else
+        return max(float3(0.0, 0.0, 0.0), UNITY_LIGHTMODEL_AMBIENT.rgb);
+    #endif
+}
+
+inline float3 VRCSnow_SampleSpatialVolumeRadianceOnly(float3 worldPos)
+{
+    return float3(0.0, 0.0, 0.0);
 }
 
 inline float3 VRCSnow_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)

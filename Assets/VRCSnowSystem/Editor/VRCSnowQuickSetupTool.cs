@@ -1009,8 +1009,8 @@ namespace VRCSnow.Editor
                 if (camT != null) occCam = camT.GetComponent<Camera>();
                 if (occCam == null) occCam = ctrl.GetComponentInChildren<Camera>(true);
             }
-            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10)
-                               | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
+            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10)
+                               | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
             if (occCam == null)
             {
                 GameObject camGO = new GameObject("OverheadOcclusionCamera");
@@ -1063,10 +1063,18 @@ namespace VRCSnow.Editor
             occCam.orthographic = true;
             occCam.aspect = 1.0f;
             occCam.depth = -100f;
+            occCam.clearFlags = CameraClearFlags.Depth;
             occCam.cullingMask &= ~excludedLayers;
             occCam.stereoTargetEye = StereoTargetEyeMask.None;
             occCam.enabled = false;
             EditorUtility.SetDirty(occCam);
+
+            if (ctrl.volumetricSnowFogRenderer != null && ctrl.volumetricSnowFogRenderer.lightProbeUsage != LightProbeUsage.Off)
+            {
+                Undo.RecordObject(ctrl.volumetricSnowFogRenderer, "Disable VolumetricSnowFog LightProbeUsage");
+                ctrl.volumetricSnowFogRenderer.lightProbeUsage = LightProbeUsage.Off;
+                EditorUtility.SetDirty(ctrl.volumetricSnowFogRenderer);
+            }
 
             VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Repair VRCSnowWeatherController Occlusion Refs", c =>
             {

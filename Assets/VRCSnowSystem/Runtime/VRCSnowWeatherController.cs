@@ -501,11 +501,12 @@ namespace VRCSnow
                 occlusionDepthCamera.targetTexture = occlusionDepthTexture;
             }
             occlusionDepthCamera.aspect = 1.0f;
+            occlusionDepthCamera.clearFlags = CameraClearFlags.Depth;
             occlusionDepthCamera.useOcclusionCulling = false;
             occlusionDepthCamera.stereoTargetEye = StereoTargetEyeMask.None;
-            // Strictly exclude VRChat Avatar/Player/Mirror/UI/FX layers so players NEVER cast square shadows under their own feet!
-            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10)
-                               | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
+            // Strictly exclude TransparentFX(1), Water(4), UI, Avatar/Player/Pickup/Mirror layers so water GrabPass & players NEVER interfere!
+            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10)
+                               | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
             occlusionDepthCamera.cullingMask &= ~excludedLayers;
             occlusionDepthCamera.enabled = false;
             _cameraRenderedThisFrame = false;

@@ -11,7 +11,7 @@
 ## 快速安装 (Quick Start)
 
 ### 方式 A：导入 Release `.unitypackage`（推荐）
-1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.2.0-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
+1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.2.1-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
 2. 在你的 VRChat Unity 工程中通过 `Assets → Import Package → Custom Package...` 导入（内置 [README_接入指南.md](Assets/VRCSnowSystem/README_接入指南.md)）。
 3. 将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点。
 4. 打开菜单 **`Tools → VRCSnow → 控制面板`**：
@@ -19,7 +19,7 @@
    - 在 **「体检与导出」** 页一键补齐 `_CameraDepthTexture` 阴影方向光、自动检出未封顶透明屋顶并检查 Terrain 与分层设置。
 
 ### 方式 B：直接使用本仓库源码
-将本仓库的 `Assets/VRCSnowSystem/` 复制到你的 VRChat Worlds SDK3 工程 `Assets/` 目录即可使用；如需离线重烘 Houdini 22 模型或物理贴图，请参阅 [Tools/Houdini/README.md](Tools/Houdini/README.md)，架构与渲染约定详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+将本仓库的 `Assets/VRCSnowSystem/` 复制到你的 VRChat Worlds SDK3 工程 `Assets/` 目录即可使用；如需离线重烘 Houdini 22 模型或物理贴图，请参阅 [Tools/Houdini/README.md](Tools/Houdini/README.md)，架构与渲染约定详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，DX12 与光探针排查说明见 [docs/TROUBLESHOOTING_v1.2.1.md](docs/TROUBLESHOOTING_v1.2.1.md)。
 
 ---
 

@@ -23,6 +23,8 @@ namespace VRCSnow.Editor
         private static double _nextOccTime;
         private static bool _forceDirty = true;
         private static Camera _hiddenPreviewCam;
+        private static Shader _occDepthOnlyShader;
+        private static Texture3D _fallbackBlack3D;
         private static Vector3 _lastCamOrigin = new Vector3(-99999f, -99999f, -99999f);
         private static bool _hasSnapshot;
         private static VRCSnowWeatherController _cachedController;
@@ -104,8 +106,26 @@ namespace VRCSnow.Editor
             SceneView.duringSceneGui += OnSceneGUI;
             Camera.onPreCull -= OnCameraPreCull;
             Camera.onPreCull += OnCameraPreCull;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             AssemblyReloadEvents.beforeAssemblyReload -= CleanupAll;
             AssemblyReloadEvents.beforeAssemblyReload += CleanupAll;
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.ExitingEditMode)
+            {
+                EnsureSafeVRCLVFallbackTexture();
+                CleanupHiddenCam();
+            }
+            else if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                // Force clean RT handle re-validation after Unity re-imports RenderTexture assets on Play exit (DX12 safe!)
+                _hasSnapshot = false;
+                _forceDirty = true;
+                _nextOccTime = EditorApplication.timeSinceStartup + 0.15;
+            }
         }
 
         private static void OnCameraPreCull(Camera cam)
@@ -142,8 +162,35 @@ namespace VRCSnow.Editor
         {
             EditorApplication.hierarchyChanged -= OnHierarchyChanged;
             Camera.onPreCull -= OnCameraPreCull;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Shader.SetGlobalFloat("_UdonVRCSnow_ShowBlockersInEditor", 0.0f);
             CleanupHiddenCam();
+            if (_fallbackBlack3D != null)
+            {
+                UnityEngine.Object.DestroyImmediate(_fallbackBlack3D);
+                _fallbackBlack3D = null;
+            }
+        }
+
+        private static void EnsureSafeVRCLVFallbackTexture()
+        {
+            // Prevent D3D12 unbound Texture3D descriptor hazards when VRC Light Volumes is not installed.
+            // Never overrides a real VRCLV atlas if _UdonLightVolumeEnabled > 0.5 or texture is already bound!
+            if (Shader.GetGlobalFloat("_UdonLightVolumeEnabled") > 0.5f) return;
+            if (Shader.GetGlobalTexture("_UdonLightVolume") != null) return;
+            if (_fallbackBlack3D == null)
+            {
+                _fallbackBlack3D = new Texture3D(1, 1, 1, TextureFormat.RGBA32, false)
+                {
+                    name = "__VRCSnow_FallbackBlack3D",
+                    hideFlags = HideFlags.HideAndDontSave,
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Point
+                };
+                _fallbackBlack3D.SetPixels32(new[] { new Color32(0, 0, 0, 0) });
+                _fallbackBlack3D.Apply(false, true);
+            }
+            Shader.SetGlobalTexture("_UdonLightVolume", _fallbackBlack3D);
         }
 
         private static Renderer FindNoSnowBlockerRenderer(GameObject go)
@@ -173,6 +220,7 @@ namespace VRCSnow.Editor
 
             if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
             {
+                EnsureSafeVRCLVFallbackTexture();
                 CleanupHiddenCam();
                 return;
             }
@@ -295,8 +343,7 @@ namespace VRCSnow.Editor
                 _hiddenPreviewCam = go.AddComponent<Camera>();
                 _hiddenPreviewCam.enabled = false;
                 _hiddenPreviewCam.orthographic = true;
-                _hiddenPreviewCam.clearFlags = CameraClearFlags.SolidColor;
-                _hiddenPreviewCam.backgroundColor = Color.black;
+                _hiddenPreviewCam.clearFlags = CameraClearFlags.Depth;
                 _hiddenPreviewCam.stereoTargetEye = StereoTargetEyeMask.None;
                 _hiddenPreviewCam.allowHDR = false;
                 _hiddenPreviewCam.allowMSAA = false;
@@ -333,13 +380,29 @@ namespace VRCSnow.Editor
             _hiddenPreviewCam.orthographicSize = ortho;
             _hiddenPreviewCam.nearClipPlane = nearP;
             _hiddenPreviewCam.farClipPlane = farP;
-            _hiddenPreviewCam.cullingMask = (srcOccCam != null)
+            const int alwaysExcluded = (1 << 1) | (1 << 4) | (1 << 14);
+            int baseMask = (srcOccCam != null)
                 ? srcOccCam.cullingMask
-                : ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+                : ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+            _hiddenPreviewCam.cullingMask = baseMask & ~alwaysExcluded;
             _hiddenPreviewCam.targetTexture = occRT;
             _hiddenPreviewCam.transform.position = origin;
             _hiddenPreviewCam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            _hiddenPreviewCam.Render();
+
+            // Render strictly with Hidden/VRCSnow/OccDepthOnly so GrabPass water/glass shaders
+            // NEVER trigger 'RenderTexture.Create failed' or DX12 Device Removed (80070057 / 0x887A0001)!
+            if (_occDepthOnlyShader == null)
+            {
+                _occDepthOnlyShader = Shader.Find("Hidden/VRCSnow/OccDepthOnly");
+            }
+            if (_occDepthOnlyShader != null)
+            {
+                _hiddenPreviewCam.RenderWithShader(_occDepthOnlyShader, "RenderType");
+            }
+            else
+            {
+                _hiddenPreviewCam.Render();
+            }
             _hiddenPreviewCam.targetTexture = null;
 
             _lastCamOrigin = origin;
@@ -349,6 +412,7 @@ namespace VRCSnow.Editor
 
         private static void PushEditModeUniforms(VRCSnowWeatherController ctrl, Camera srcOccCam, RenderTexture occRT)
         {
+            EnsureSafeVRCLVFallbackTexture();
             float snow = Mathf.Clamp01(ctrl.targetSnowIntensity);
             float accum = ctrl.autoAccumulateFromSnowfall
                 ? (snow > 0.02f ? Mathf.Clamp01(0.18f + snow * 0.88f) : 0f)
@@ -405,6 +469,7 @@ namespace VRCSnow.Editor
 
             if (ctrl.useOverheadOcclusion && occRT != null && _hasSnapshot)
             {
+                if (!occRT.IsCreated()) occRT.Create();
                 float invDiam = 1.0f / Mathf.Max(2f, ctrl.occlusionOrthoSize * 2f);
                 float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
                 float farP = (srcOccCam != null) ? Mathf.Max(120f, srcOccCam.farClipPlane) : 140f;

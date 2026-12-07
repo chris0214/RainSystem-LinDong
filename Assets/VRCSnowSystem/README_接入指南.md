@@ -1,12 +1,12 @@
-# VRCSnowSystem v1.2.0 — VRChat PCVR 世界美术 3 分钟快速接入指南
+# VRCSnowSystem v1.2.1 — VRChat PCVR 世界美术 3 分钟快速接入指南
 
-一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11）** 的 100% 自包含写实降雪、积雪、1 米深雪、脚印、高清结冰窗、屋檐冰凌与实时路灯/VRCLV 光雾系统（零外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu)（已同步至 `v1.5.0` 核心光雾、VRCLV 与软滑块交互标准）命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
+一套面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11 / DX12 编辑器兼容）** 的 100% 自包含写实降雪、积雪、1 米深雪、脚印、高清结冰窗、屋檐冰凌与实时路灯/VRCLV 光雾系统（零外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu)（已同步至 `v1.5.1` DX12 抓屏隔离、Bakery 光探针防闪烁、实时光雾、VRCLV 与软滑块标准）命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
 
 ---
 
 ## 一、3 分钟拖入任意 VRChat 世界
 
-1. **拖入主控预制体**：将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点；打开 **`Tools -> VRCSnow -> 控制面板`**，若覆盖升级或解包后出现防漏雪相机/深度图引用丢失，控制面板顶部与「体检与导出」均会自动报错并提供 **「一键修复」**（同时内置编辑态与 UdonSharp 运行态自愈），还可一键补齐深度图方向光（`_CameraDepthTexture`）、绑定主光与检查分层。
+1. **拖入主控预制体**：将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点；打开 **`Tools -> VRCSnow -> 控制面板`**，若覆盖升级或解包后出现防漏雪相机/深度图引用丢失，控制面板顶部与「体检与导出」均会自动报错并提供 **「一键修复」**（内置编辑态 `Hidden/VRCSnow/OccDepthOnly` 纯深度防 DX12 闪退替换、Water 层默认排除与 UdonSharp 运行态自愈），还可一键隔离第三方 `GrabPass` 水体/折射玻璃、补齐 `_CameraDepthTexture` 方向光并检查分层。
 2. **一键给材质 / 场景物体赋予雪地效果（零门槛）**：
    - **方式 1：直接点材质球（适合快速批量处理）**  
      在 Project 窗口选中任意 `.mat` 材质球或文件夹，**右键 → `VRCSnow -> 一键赋予积雪材质 (原地升级)`**（或选「克隆为积雪材质」不改原文件；也可以在 Inspector 材质球右上角 `⋮` 菜单点击，或打开控制面板「**快速接入**」页直接拖入材质）。

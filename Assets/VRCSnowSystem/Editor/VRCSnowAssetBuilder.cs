@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.2.0";
+        public const string ReleaseVersion = "v1.2.1";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -1037,8 +1037,8 @@ namespace VRCSnow.Editor
                 occCam.allowMSAA = false;
                 occCam.useOcclusionCulling = false;
                 occCam.stereoTargetEye = StereoTargetEyeMask.None;
-                // Exclude TransparentFX(1), IgnoreRaycast(2), UI(5), Player(9), PlayerLocal(10), UiMenu(12), Pickup(13), Stereo(15/16), Mirror(18), InternalUI(19)
-                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+                // Exclude TransparentFX(1), IgnoreRaycast(2), Water(4), UI(5), Player(9), PlayerLocal(10), UiMenu(12), Pickup(13/14), Stereo(15/16), Mirror(18), InternalUI(19)
+                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
                 occCam.enabled = false;
 
                 // 2. Camera-Following Snow Rig Anchor (Layer 1 TransparentFX so depth camera never self-occludes!)
@@ -1088,6 +1088,7 @@ namespace VRCSnow.Editor
                 fogMR.sharedMaterial = matFog;
                 fogMR.shadowCastingMode = ShadowCastingMode.Off;
                 fogMR.receiveShadows = false;
+                fogMR.lightProbeUsage = LightProbeUsage.Off;
 
                 // 3. Optional Near-Field Hero Snowflake Particle System (Ultra Tier Only)
                 GameObject heroAnchor = new GameObject("HeroEmitterAnchor");

@@ -655,6 +655,7 @@ namespace VRCSnow.Editor
                 if (GUILayout.Button("沿屋檐生成随机融合冰凌帘（单 Mesh）", GUILayout.Height(28f)))
                 {
                     GenerateEaveIcicles(samples);
+                    GUIUtility.ExitGUI();
                 }
             }
         }

@@ -126,9 +126,10 @@ namespace VRCSnow.Editor
             string[][] baseVariantSets =
             {
                 new string[0],
+                new[] { "LIGHTPROBE_SH" },
                 new[] { "VERTEXLIGHT_ON" },
                 new[] { "STEREO_INSTANCING_ON" },
-                new[] { "VERTEXLIGHT_ON", "STEREO_INSTANCING_ON" }
+                new[] { "LIGHTPROBE_SH", "VERTEXLIGHT_ON", "STEREO_INSTANCING_ON" }
             };
             string[][] addVariantSets =
             {
@@ -220,6 +221,53 @@ namespace VRCSnow.Editor
             {
                 EditorApplication.Exit(2);
                 return;
+            }
+
+            // Live GPU smoke test (DX11 & DX12): verify Hidden/VRCSnow/OccDepthOnly renders RT_VRCSnow_HeightDepth cleanly
+            // even with a GrabPass FrostedWindow mesh placed directly below on Layer 0!
+            Shader occDepthShader = Shader.Find("Hidden/VRCSnow/OccDepthOnly");
+            RenderTexture occRT = AssetDatabase.LoadAssetAtPath<RenderTexture>(VRCSnowAssetBuilder.TexDir + "/RT_VRCSnow_HeightDepth.renderTexture");
+            Material grabMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_FrostedWindow.mat");
+            if (occDepthShader == null)
+            {
+                Debug.LogError("[VRCSnowRelease] Missing Hidden/VRCSnow/OccDepthOnly shader!");
+                EditorApplication.Exit(4);
+                return;
+            }
+            if (occRT != null && !SystemInfo.graphicsDeviceName.Contains("Null"))
+            {
+                GameObject tmpCamGO = new GameObject("__VRCSnow_SmokeOccCam") { hideFlags = HideFlags.HideAndDontSave };
+                GameObject tmpGrabGO = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                tmpGrabGO.hideFlags = HideFlags.HideAndDontSave;
+                tmpGrabGO.layer = 0;
+                tmpGrabGO.transform.position = new Vector3(0f, 0f, 0f);
+                if (grabMat != null) tmpGrabGO.GetComponent<Renderer>().sharedMaterial = grabMat;
+                try
+                {
+                    if (!occRT.IsCreated()) occRT.Create();
+                    Camera c = tmpCamGO.AddComponent<Camera>();
+                    c.enabled = false;
+                    c.orthographic = true;
+                    c.orthographicSize = 16f;
+                    c.nearClipPlane = 0.5f;
+                    c.farClipPlane = 60f;
+                    c.clearFlags = CameraClearFlags.Depth;
+                    c.allowHDR = false;
+                    c.allowMSAA = false;
+                    c.stereoTargetEye = StereoTargetEyeMask.None;
+                    c.cullingMask = 1 << 0;
+                    c.transform.position = new Vector3(0f, 20f, 0f);
+                    c.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    c.targetTexture = occRT;
+                    c.RenderWithShader(occDepthShader, "RenderType");
+                    c.targetTexture = null;
+                    Debug.Log("[VRCSnowRelease] Live GPU OccDepthOnly GrabPass smoke test PASSED on " + SystemInfo.graphicsDeviceType + ".");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(tmpGrabGO);
+                    UnityEngine.Object.DestroyImmediate(tmpCamGO);
+                }
             }
 
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;

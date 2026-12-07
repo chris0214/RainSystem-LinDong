@@ -2,10 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using UdonSharpEditor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace VRCSnow.Editor
 {
@@ -25,8 +27,32 @@ namespace VRCSnow.Editor
         }
 
         private readonly List<CheckItem> _checks = new List<CheckItem>();
+        private static readonly Dictionary<Shader, bool> ShaderGrabPassCache = new Dictionary<Shader, bool>();
         private bool _includeDemoSceneInExport = false;
         private bool _hasScanned;
+
+        private static bool ShaderUsesGrabPass(Shader sh)
+        {
+            if (sh == null) return false;
+            if (ShaderGrabPassCache.TryGetValue(sh, out bool cached)) return cached;
+
+            bool hasGrab = false;
+            try
+            {
+                string path = AssetDatabase.GetAssetPath(sh);
+                if (!string.IsNullOrEmpty(path) && path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+                {
+                    string src = File.ReadAllText(path);
+                    hasGrab = Regex.IsMatch(src, @"\bGrabPass\b");
+                }
+            }
+            catch
+            {
+                hasGrab = false;
+            }
+            ShaderGrabPassCache[sh] = hasGrab;
+            return hasGrab;
+        }
 
         public void RunScan()
         {
@@ -346,6 +372,113 @@ namespace VRCSnow.Editor
                             }
                             RunScan();
                         }
+                    });
+                }
+
+                // 9. GrabPass Water / FrostedWindow / Icicle DX12 Crash & Fog LightProbe Flicker Protection (v1.2.1)
+                Camera occCam = ctrl.occlusionDepthCamera;
+                int occMask = occCam != null
+                    ? occCam.cullingMask
+                    : ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+                bool occIncludesWaterOrFX = occCam != null && ((occCam.cullingMask & ((1 << 1) | (1 << 4))) != 0);
+                bool fogUsesProbes = ctrl.volumetricSnowFogRenderer != null && ctrl.volumetricSnowFogRenderer.lightProbeUsage != LightProbeUsage.Off;
+
+                List<GameObject> grabConflictObjs = new List<GameObject>();
+                foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                {
+                    if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || !r.gameObject.scene.IsValid()) continue;
+                    int ly = r.gameObject.layer;
+                    if ((occMask & (1 << ly)) == 0) continue;
+                    Material[] mats = r.sharedMaterials;
+                    if (mats == null) continue;
+                    for (int mi = 0; mi < mats.Length; mi++)
+                    {
+                        Material m = mats[mi];
+                        if (m == null || m.shader == null) continue;
+                        if (ShaderUsesGrabPass(m.shader))
+                        {
+                            grabConflictObjs.Add(r.gameObject);
+                            break;
+                        }
+                    }
+                }
+
+                bool isDX12 = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12;
+                if (occIncludesWaterOrFX || grabConflictObjs.Count > 0 || fogUsesProbes)
+                {
+                    List<string> reasons = new List<string>();
+                    if (grabConflictObjs.Count > 0)
+                    {
+                        reasons.Add($"检测到 {grabConflictObjs.Count} 个含 GrabPass 抓屏材质的物体（如 {grabConflictObjs[0].name}，含第三方水体/折射玻璃或位于 Default 层的结冰窗/冰凌）处于防漏雪相机可见层，Play Mode / DX12 下可能触发 RenderTexture.Create failed 或设备移除闪退");
+                    }
+                    if (occIncludesWaterOrFX)
+                    {
+                        reasons.Add("旧版防漏雪相机尚未排除 Layer 4 (Water) / Layer 1 (TransparentFX)");
+                    }
+                    if (fogUsesProbes)
+                    {
+                        reasons.Add("旧版 VolumetricSnowFogVolume 仍开启了 Light Probes，在 Bakery 多探针世界可能引发单点探针串色");
+                    }
+
+                    List<GameObject> capturedGrab = grabConflictObjs;
+                    Camera capturedOccCam = occCam;
+                    Renderer capturedFogR = ctrl.volumetricSnowFogRenderer;
+                    _checks.Add(new CheckItem
+                    {
+                        Title = "抓屏水体 / 折射窗冰 / DX12 与光探针防护",
+                        Status = VRCSnowEditorUI.StatusKind.Warning,
+                        Detail = string.Join("；", reasons) + "。编辑态已自动走 Hidden/VRCSnow/OccDepthOnly 纯深度替换，点右侧一键完成运行态安全隔离。",
+                        FixButtonLabel = "一键隔离与修复",
+                        FixAction = () =>
+                        {
+                            Undo.IncrementCurrentGroup();
+                            int grp = Undo.GetCurrentGroup();
+                            Undo.SetCurrentGroupName("VRCSnow Isolate GrabPass & Fix DX12/Probe Safety");
+                            if (capturedOccCam != null)
+                            {
+                                Undo.RecordObject(capturedOccCam, "Exclude Water/FX from OverheadOcclusionCamera");
+                                capturedOccCam.cullingMask &= ~((1 << 1) | (1 << 4) | (1 << 14));
+                                capturedOccCam.clearFlags = CameraClearFlags.Depth;
+                                EditorUtility.SetDirty(capturedOccCam);
+                                PrefabUtility.RecordPrefabInstancePropertyModifications(capturedOccCam);
+                                EditorSceneManager.MarkSceneDirty(capturedOccCam.gameObject.scene);
+                            }
+                            if (capturedFogR != null && capturedFogR.lightProbeUsage != LightProbeUsage.Off)
+                            {
+                                Undo.RecordObject(capturedFogR, "Disable VolumetricSnowFog LightProbeUsage");
+                                capturedFogR.lightProbeUsage = LightProbeUsage.Off;
+                                EditorUtility.SetDirty(capturedFogR);
+                                PrefabUtility.RecordPrefabInstancePropertyModifications(capturedFogR);
+                                EditorSceneManager.MarkSceneDirty(capturedFogR.gameObject.scene);
+                            }
+                            for (int gi = 0; gi < capturedGrab.Count; gi++)
+                            {
+                                GameObject go = capturedGrab[gi];
+                                if (go == null || go.layer == 4 || go.layer == 1) continue;
+                                string lowerName = go.name.ToLowerInvariant();
+                                bool looksLikeWater = lowerName.Contains("water") || lowerName.Contains("lake") || lowerName.Contains("pool") || lowerName.Contains("river") || lowerName.Contains("sea") || lowerName.Contains("水") || lowerName.Contains("湖");
+                                Undo.RecordObject(go, "Move GrabPass Object to Safe Layer");
+                                go.layer = looksLikeWater ? 4 : 1;
+                                EditorUtility.SetDirty(go);
+                                PrefabUtility.RecordPrefabInstancePropertyModifications(go);
+                                EditorSceneManager.MarkSceneDirty(go.scene);
+                            }
+                            Undo.CollapseUndoOperations(grp);
+                            VRCSnowSceneViewPreview.MarkDirty();
+                            SceneView.RepaintAll();
+                            RunScan();
+                        }
+                    });
+                }
+                else
+                {
+                    _checks.Add(new CheckItem
+                    {
+                        Title = "抓屏水体 / 折射窗冰 / DX12 与光探针防护",
+                        Status = VRCSnowEditorUI.StatusKind.Ok,
+                        Detail = isDX12
+                            ? "当前为 DX12 编辑器：OccDepthOnly 纯深度替换、Water 层排除与体积雪雾 LightProbes=Off 均已就绪，未发现 GrabPass 冲突（提示：VRChat PCVR 实机运行在 DX11）。"
+                            : "防漏雪相机已排除 Water / TransparentFX 层，体积雪雾 LightProbes=Off，未发现 GrabPass 抓屏冲突。"
                     });
                 }
             }

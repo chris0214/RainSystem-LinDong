@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.0 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.2.1 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 
@@ -25,7 +25,7 @@
 
 ---
 
-## 2. Shader Suite (15 Self-Contained PCVR / Single-Pass Stereo Shaders)
+## 2. Shader Suite (16 Self-Contained PCVR / Single-Pass Stereo Shaders)
 
 | Shader Name | File | Purpose & PCVR Design Notes |
 | :--- | :--- | :--- |
@@ -44,6 +44,7 @@
 | `VRCSnow/Props/RefractiveIcicle` | `VRCSnow_Icicle.shader` | Single-pass zero-flicker refractive VDB icicle curtains with per-vertex `TEXCOORD1` eave-root melt scaling, `DisableBatching` & `clip(alpha - 0.004)` |
 | `VRCSnow/Internal/FootprintAccumulate` | `VRCSnow_FootprintAccumulate.shader` | Double-buffered `VRCGraphics.Blit` footprint heightfield accumulator with `_MainTex_TexelSize` diffusion & quantized snowfall refill |
 | `VRCSnow/Utility/NoSnowBlocker` | `VRCSnow_NoSnowBlocker.shader` | Invisible dry/wet separation anti-snow air-wall (writes only to overhead depth camera, 0 shadows, Game/VRChat invisible, SceneView cyan preview with `Offset -1, -1` for 1:1 glass roof sealing) |
+| `Hidden/VRCSnow/OccDepthOnly` | `VRCSnow_OccDepthOnly.shader` | Edit-mode pure-depth replacement pass (`Opaque` / `TransparentCutout` / `TreeOpaque` / `TreeTransparentCutout`, `ColorMask 0`, `ZWrite On`, zero `GrabPass`) used by `VRCSnowSceneViewPreview.RenderWithShader` to guarantee DX11 & DX12 crash-free overhead occlusion capture |
 
 ---
 
@@ -52,8 +53,9 @@
 - **Offline Houdini 22 / NumPy Bakers**: See [Tools/Houdini/README.md](../Tools/Houdini/README.md) for the exact 4-script ownership matrix (`bake_vrc_snow_houdini.py` → `v2` → `v14` → `v15`). All scripts guard `hou.isUIAvailable()` to prevent clearing an open Houdini GUI scene.
 - **In-Unity Non-Destructive Builder**: `Assets/VRCSnowSystem/Editor/VRCSnowAssetBuilder.cs` creates missing procedural meshes, RTs, materials, and prefabs while preserving existing user material/prefab customizations (explicit reset lives under `Tools → VRCSnow → 重置默认材质与预制体（覆盖）`).
 - **Artist Turnkey Quick Setup (`VRCSnowQuickSetupTool.cs`)**: Provides 1-click `.mat`/folder snow conversion (with automatic embedded-material cloning & scene swap), dual-mode scene object snow application (non-destructive `SnowAccumOverlay` for `lilToon`/`Poiyomi`/custom shaders vs PBR conversion + 1-click `Terrain` setup), unlimited Box/Cylinder `NoSnowBlocker` zones with smart selection bounds wrapping, auto-detected 1:1 transparent glass roof sealing, per-object snow overrides (Block / Follow Roof / Force Snow), and 3D soft-edge melt zones (`VRCSnowMaskZone`).
-- **Zero-Dependency VRC Light Volumes (`VRCLV` v2/v3) + Real-Time Point/Spot `ForwardAdd` Lighting (`v1.2.0`)**:
-  - `VRCSnow_Common.cginc` optionally enables (`#define VRCSNOW_ENABLE_VRCLV` on `SHADER_TARGET >= 35`) REDSIM's VRC Light Volumes v2/v3 global shader protocol (`_UdonLightVolumeEnabled`, `_UdonLightVolumeCount`, `_UdonLightVolumeUvw`, `_UdonLightVolumeInvWorldMatrix`, `_UdonLightVolumePointLight*`). Worlds with VRCLV installed automatically get 3D spatially-varying baked color & up to 128 dynamic point/spot/area lights across `VolumetricSnowFog`, `ParallaxSnowShells`, `GpuSnowVolume`, and `HeroSnowflake`; worlds without VRCLV fall back cleanly via a 1-scalar uniform branch to Unity Light Probes (`unity_SHAr/g/b.w`) with zero script dependency or extra texture reads.
+- **Zero-Dependency VRC Light Volumes (`VRCLV` v2/v3) + Real-Time Point/Spot `ForwardAdd` Lighting + DX12 / Bakery Safety (`v1.2.0` → `v1.2.1`)**:
+  - `VRCSnow_Common.cginc` optionally enables (`#define VRCSNOW_ENABLE_VRCLV` on `SHADER_TARGET >= 35`) REDSIM's VRC Light Volumes v2/v3 global shader protocol. `VRCSnow_SafeUnityProbeOrAmbient()` strictly guards `unity_SHAr/g/b` with `#if defined(LIGHTPROBE_SH)` (falling back to `UNITY_LIGHTMODEL_AMBIENT.rgb`), while `VolumetricSnowFog` uses spatial-only `VRCSnow_SampleSpatialVolumeRadianceOnly()` with `VolumetricSnowFogVolume.lightProbeUsage = Off` so Bakery / multi-probe worlds never flicker or smear a single room probe across the 260m sky.
+  - `VRCSnowSceneViewPreview` binds a `1×1×1` black `Texture3D` placeholder to `_UdonLightVolume` when VRCLV is absent, renders edit-mode occlusion strictly via `Hidden/VRCSnow/OccDepthOnly` + `CameraClearFlags.Depth`, excludes `Layer 4 (Water)` & `Layer 14` across all edit/runtime paths, and invalidates snapshots across Play Mode transitions for DX12 safety (see `docs/TROUBLESHOOTING_v1.2.1.md`).
   - `VolumetricSnowFog` and `ParallaxSnowShells` add dedicated `ForwardAdd` passes for real-time Unity `Point` and `Spot` lights (analytical `atan` integral for zero-banding point halos + sphere-intersected 10-step god-ray cone march for spotlights; auto-skips Directional lights and VR Lite). `GpuSnowVolume` (72,000 quads) intentionally stays single-pass `ForwardBase` (`VERTEXLIGHT_ON` + VRCLV dynamic lights) to prevent multiplying vertex cost by light count.
 - **Blender/Houdini Soft Sliders & Dark-Scene Snow Restraint (`v1.2.0`)**:
   - `VRCSnowEditorUI.DrawSoftSlider` keeps mouse dragging inside calibrated daily ranges while allowing direct numeric entry up to relaxed hard bounds (warm-gold highlight when out of soft bounds, zero snap-back). `_ShadowVisibility` (`0.08..1.0`) prevents airborne snowflakes and distant snow shells from glowing unnaturally in dark unlit corners while popping brightly under real-time or VRCLV lights.

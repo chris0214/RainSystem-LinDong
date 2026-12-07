@@ -15,8 +15,9 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
         _GustBreakup ("3D Snow Squall Wave Breakup", Range(0.0, 1.0)) = 0.45
         _SoftDepthFade ("Soft Geometry Depth Fade", Range(0.2, 6.0)) = 1.40
 
-        _LightResponse ("Sky & 4-Point-Light Response", Range(0.0, 3.0)) = 0.95
+        _LightResponse ("Sky & Local Light Response", Range(0.0, 3.0)) = 0.95
         _SubsurfaceStrength ("Atmospheric Backlight Glow", Range(0.0, 3.0)) = 0.65
+        _ShadowVisibility ("Dark Shadow Snow Subtlety", Range(0.08, 1.0)) = 0.62
         [Toggle] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
     }
@@ -43,11 +44,12 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5
             #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
+            #define VRCSNOW_ENABLE_VRCLV
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "Includes/VRCSnow_Common.cginc"
@@ -67,6 +69,7 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
             float _SoftDepthFade;
             float _LightResponse;
             float _SubsurfaceStrength;
+            float _ShadowVisibility;
             float _UseRoofOcclusion;
             float _FallbackSnow;
 
@@ -177,8 +180,13 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
                     }
                 #endif
 
-                half3 sh = max(half3(0.08, 0.10, 0.14), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
-                return lit * _LightResponse + sh * 0.55;
+                // Zero-dependency VRC Light Volumes v2/v3 + Unity Light Probes local radiance
+                float3 localIrr = VRCSnow_SampleLocalSceneRadiance(worldPos);
+                float3 vrclvDyn = VRCSnow_EvalVRCLV_DynamicLights(worldPos, V, 0.42, 6u);
+                lit += localIrr * (0.38 + 0.42 * coreWeight) + vrclvDyn * (0.62 + 0.72 * coreWeight);
+
+                half3 sh = max(half3(0.05, 0.07, 0.10), ShadeSH9(half4(0.0, 1.0, 0.0, 1.0)));
+                return lit * _LightResponse + sh * 0.48;
             }
 
             v2f vert(appdata v)
@@ -320,11 +328,211 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
                 float sssBoost = VRCSnow_GetSubsurfaceBoost(1.25) * _SubsurfaceStrength;
                 half3 realLit = VRCSnow_EvalShellLighting(i.worldPos, V, coreVal);
 
-                half3 col = (skyTint * (0.38 + 0.25 * coreVal) * (0.52 + 0.28 * sssBoost) + realLit * 0.62) * _TintColor.rgb;
+                // Dark-scene restraint: stay subtle against dark night walls while glowing brightly under lamps & daylight!
+                float litLuma = dot((float3)realLit, float3(0.299, 0.587, 0.114));
+                float visLift = lerp(saturate(_ShadowVisibility), 1.0, smoothstep(0.12, 0.72, litLuma));
+                alpha *= lerp(0.55, 1.0, visLift);
+
+                half3 col = (skyTint * (0.34 + 0.22 * coreVal) * (0.48 + 0.26 * sssBoost) * (half)visLift + realLit * 0.66) * _TintColor.rgb;
                 col = min(col, half3(1.10, 1.13, 1.16));
                 half4 finalCol = half4(col, saturate(alpha));
                 UNITY_APPLY_FOG(i.fogCoord, finalCol);
                 return finalCol;
+            }
+            ENDCG
+        }
+
+        // =========================================================================
+        // PASS 2 (v1.2.0): REAL-TIME POINT & SPOT LIGHT ILLUMINATION ON SNOW CURTAINS!
+        // =========================================================================
+        Pass
+        {
+            Name "ParallaxSnowShellsPointSpotAdd"
+            Tags { "LightMode" = "ForwardAdd" }
+            Blend SrcAlpha One
+            ColorMask RGB
+            Cull Off
+            ZWrite Off
+
+            CGPROGRAM
+            #pragma vertex vertAdd
+            #pragma fragment fragAdd
+            #pragma target 3.5
+            #pragma multi_compile_fwdadd
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+
+            #include "UnityCG.cginc"
+            #include "Lighting.cginc"
+            #include "AutoLight.cginc"
+            #include "Includes/VRCSnow_Common.cginc"
+
+            sampler2D _FlakeAtlas;
+            UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+
+            float4 _TintColor;
+            float _ShellDensity;
+            float _HorizontalTiling;
+            float _VerticalTiling;
+            float _FallSpeed;
+            float _SwayAmplitude;
+            float _WindShearScale;
+            float _SoftDepthFade;
+            float _LightResponse;
+            float _UseRoofOcclusion;
+            float _FallbackSnow;
+
+            struct appdataAdd
+            {
+                float4 vertex : POSITION;
+                fixed4 color  : COLOR;
+                float2 uv     : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2fAdd
+            {
+                float4 pos        : SV_POSITION;
+                fixed4 color      : COLOR;
+                float3 uvAndShell : TEXCOORD0;
+                float3 worldPos   : TEXCOORD1;
+                float4 projPos    : TEXCOORD2;
+                float  eyeDist    : TEXCOORD3;
+                UNITY_FOG_COORDS(4)
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            inline float4 VRCSnow_Hash42Add(float2 p)
+            {
+                float4 p4 = frac(float4(p.xyxy) * float4(0.1031, 0.1030, 0.0973, 0.1099));
+                p4 += dot(p4, p4.wzxy + 33.33);
+                return frac((p4.xxyz + p4.yzzw) * p4.zywx);
+            }
+
+            inline float VRCSnow_EvalTiledSnowAdd(float2 st, float t, float swayAmp, float keepProb, float seed, out float coreOut)
+            {
+                float2 id = floor(st);
+                float2 gv = frac(st);
+                float4 h  = VRCSnow_Hash42Add(id + seed);
+                coreOut = 0.0;
+                if (h.w > keepProb) return 0.0;
+                float swayX = sin(t * lerp(1.1, 2.3, h.x) + h.y * 6.28318) * swayAmp * 0.22;
+                float2 center = float2(0.5 + (h.x - 0.5) * 0.54 + swayX, 0.5 + (h.y - 0.5) * 0.54);
+                float sizeScale = lerp(0.09, 0.19, h.z * h.z);
+                float2 local = (gv - center) / sizeScale + 0.5;
+                if (local.x < 0.02 || local.x > 0.98 || local.y < 0.02 || local.y > 0.98) return 0.0;
+                float colIdx = floor(frac(h.z * 11.3) * 4.0);
+                float rowIdx = (h.x > 0.50) ? 1.0 : 0.0;
+                float2 atlasUV = float2((colIdx + local.x) * 0.25, (rowIdx + local.y) * 0.5);
+                half4 s = tex2Dlod(_FlakeAtlas, float4(atlasUV, 0.0, 0.0));
+                float brightVar = lerp(0.58, 1.0, frac(h.w * 19.7));
+                coreOut = s.b * brightVar;
+                return s.a * brightVar;
+            }
+
+            v2fAdd vertAdd(appdataAdd v)
+            {
+                v2fAdd o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2fAdd, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
+                float3 localP = v.vertex.xyz;
+                float3 windVel = VRCSnow_GetWindVelocity(float3(2.2, 0.0, 1.1));
+                #if defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_SINGLE_PASS_STEREO)
+                    float3 anchorCenter = (unity_StereoWorldSpaceCameraPos[0] + unity_StereoWorldSpaceCameraPos[1]) * 0.5;
+                #else
+                    float3 anchorCenter = _WorldSpaceCameraPos.xyz;
+                #endif
+                float3 wp = anchorCenter + localP;
+                wp.xz -= windVel.xz * (localP.y * 0.075 * _WindShearScale);
+
+                o.pos = UnityWorldToClipPos(wp);
+                o.worldPos = wp;
+                o.uvAndShell = float3(v.uv.x, v.uv.y, v.color.r);
+                o.color = v.color;
+                o.projPos = ComputeScreenPos(o.pos);
+                o.eyeDist = max(0.1, -mul(UNITY_MATRIX_V, float4(wp, 1.0)).z);
+                o.projPos.z = o.eyeDist;
+                UNITY_TRANSFER_FOG(o, o.pos);
+                return o;
+            }
+
+            half4 fragAdd(v2fAdd i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+                float snowRate = VRCSnow_GetIntensity(_FallbackSnow);
+                float densMul  = VRCSnow_GetDensityMul(1.5);
+                float effDensity = snowRate * _ShellDensity * densMul;
+                if (_WorldSpaceLightPos0.w < 0.5 || i.color.b < 0.5 || effDensity <= 0.02 || VRCSnow_GetQualityTier() >= 1.5)
+                {
+                    discard;
+                }
+
+                // Early Point / Spot attenuation check -> discard pixels outside light radius!
+                float att = 0.0;
+                #if defined(SPOT)
+                    float4 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0));
+                    if (lc.z > 0.0)
+                    {
+                        float2 cuv = lc.xy / max(lc.w, 1e-4) + 0.5;
+                        if (all(cuv >= 0.0) && all(cuv <= 1.0))
+                        {
+                            att = tex2Dlod(_LightTexture0, float4(cuv, 0.0, 0.0)).w
+                                * tex2Dlod(_LightTextureB0, float4(dot(lc.xyz, lc.xyz).xx, 0.0, 0.0)).r;
+                        }
+                    }
+                #elif defined(POINT)
+                    float3 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0)).xyz;
+                    float r2 = dot(lc, lc);
+                    if (r2 < 1.0) att = tex2Dlod(_LightTexture0, float4(r2.xx, 0.0, 0.0)).r;
+                #elif defined(POINT_COOKIE)
+                    float3 lc = mul(unity_WorldToLight, float4(i.worldPos, 1.0)).xyz;
+                    float r2 = dot(lc, lc);
+                    if (r2 < 1.0) att = tex2Dlod(_LightTextureB0, float4(r2.xx, 0.0, 0.0)).r * texCUBElod(_LightTexture0, float4(lc, 0.0)).w;
+                #endif
+
+                if (att <= 0.01) discard;
+
+                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCSnow_SampleAirExposure(i.worldPos) : 1.0;
+                if (roofExp <= 0.01) discard;
+
+                float3 V = normalize(_WorldSpaceCameraPos.xyz - i.worldPos);
+                float pitchFade = 1.0 - smoothstep(0.42, 0.76, abs(V.y));
+                float vFade = smoothstep(0.0, 0.12, i.uvAndShell.y) * (1.0 - smoothstep(0.76, 1.0, i.uvAndShell.y));
+                float angleFade = pitchFade * vFade;
+                if (angleFade <= 0.005) discard;
+
+                float shellIdx = i.uvAndShell.z;
+                float circumScale = max(0.22, i.color.g) * 2.40;
+                float uRepeats = max(16.0, floor(_HorizontalTiling * circumScale + 0.5));
+                float uBase = i.uvAndShell.x * uRepeats;
+                float vBase = i.uvAndShell.y * _VerticalTiling;
+                float t = _Time.y * _FallSpeed * lerp(0.75, 1.48, snowRate);
+                float keepProb = saturate(0.46 + effDensity * 0.28);
+                float sway = _SwayAmplitude * (0.65 + 0.55 * VRCSnow_GetTurbulence(0.65));
+
+                float coreVal = 0.0;
+                float2 stA = float2(uBase + shellIdx * 5.3 + sin(t * 0.45 + vBase * 0.20) * sway * 0.45, vBase + t * (1.0 + shellIdx * 0.16));
+                float mA = VRCSnow_EvalTiledSnowAdd(stA, _Time.y, sway, keepProb, 11.7 + shellIdx * 23.0, coreVal);
+                if (mA <= 0.004) discard;
+
+                float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.projPos)));
+                float depthSoft = saturate(_SoftDepthFade * (sceneZ - i.eyeDist));
+                float nearFade = smoothstep(2.4, 4.8, i.eyeDist);
+                float shellWeight = lerp(0.68, 0.34, shellIdx);
+                float densityAlpha = saturate(effDensity * 0.36) * lerp(0.90, 1.52, saturate((effDensity - 1.2) * 0.32));
+                float alpha = mA * densityAlpha * angleFade * nearFade * depthSoft * roofExp * shellWeight * _TintColor.a;
+                if (alpha <= 0.004) discard;
+
+                float3 L = normalize(_WorldSpaceLightPos0.xyz - i.worldPos + float3(0.0, 1e-5, 0.0));
+                float fwdScatter = lerp(0.68, 1.42, pow(saturate(dot(-V, L) * 0.5 + 0.5), 2.0));
+                half3 litCol = _LightColor0.rgb * (att * fwdScatter * (0.52 + 0.78 * coreVal) * _LightResponse * 0.60);
+                litCol = litCol / (1.0 + litCol * 0.55);
+                half4 addCol = half4(litCol, saturate(alpha));
+                UNITY_APPLY_FOG_COLOR(i.fogCoord, addCol, fixed4(0.0, 0.0, 0.0, 0.0));
+                return addCol;
             }
             ENDCG
         }

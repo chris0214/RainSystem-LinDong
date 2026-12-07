@@ -432,6 +432,10 @@ namespace VRCSnow.Editor
             {
                 return true;
             }
+            if (!includeDemo && assetPath.EndsWith("VRCSnowSimpleWhiteboxBuilder.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
             // Exclude deprecated legacy fern-frost textures & Demo-only heavy snowbed mesh
             if (assetPath.IndexOf("T_VRCSnow_WindowFrost_", StringComparison.OrdinalIgnoreCase) >= 0
                 || assetPath.EndsWith("SM_VRCSnow_CourtyardSnowBed.obj", StringComparison.OrdinalIgnoreCase))

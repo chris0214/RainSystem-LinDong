@@ -43,11 +43,12 @@ Shader "VRCSnow/Particle/HeroSnowflake"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 3.5
             #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
+            #define VRCSNOW_ENABLE_VRCLV
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "Includes/VRCSnow_Common.cginc"
@@ -172,6 +173,11 @@ Shader "VRCSnow/Particle/HeroSnowflake"
                         lit += unity_LightColor[k].rgb * (atten[k] * (0.65 + 0.75 * flake.b));
                     }
                 #endif
+
+                // Zero-dependency VRC Light Volumes v2/v3 + Unity Light Probes local radiance
+                float3 localIrr = VRCSnow_SampleLocalSceneRadiance(i.worldPos);
+                float3 vrclvDyn = VRCSnow_EvalVRCLV_DynamicLights(i.worldPos, V, 0.42, 6u);
+                lit += localIrr * (0.40 + 0.42 * flake.b) + vrclvDyn * (0.65 + 0.78 * flake.b);
 
                 float3 skyTint = VRCSnow_GetSkyTint(float3(0.84, 0.90, 0.98));
                 float glimmer = VRCSnow_SampleAerialGlimmer(_VolumeNoise3D, i.worldPos, rnd, 0.72, 1.55);

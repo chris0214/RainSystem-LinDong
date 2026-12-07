@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.1.1";
+        public const string ReleaseVersion = "v1.2.0";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -124,6 +124,7 @@ namespace VRCSnow.Editor
                 m.SetFloat("_GlimmerIntensity", 0.25f);
                 m.SetFloat("_LightResponse", 0.92f);
                 m.SetFloat("_SubsurfaceStrength", 0.55f);
+                m.SetFloat("_ShadowVisibility", 0.62f);
             });
 
             Material matHero = CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_HeroSnowflake.mat", "VRCSnow/Particle/HeroSnowflake", m =>
@@ -197,6 +198,7 @@ namespace VRCSnow.Editor
                 m.SetFloat("_FallSpeed", 1.45f);
                 m.SetFloat("_LightResponse", 0.95f);
                 m.SetFloat("_SubsurfaceStrength", 0.65f);
+                m.SetFloat("_ShadowVisibility", 0.62f);
             });
 
             Material matDrift = CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_DriftingSnow.mat", "VRCSnow/Atmosphere/DriftingSnow", m =>
@@ -211,6 +213,7 @@ namespace VRCSnow.Editor
                 if (blueNoise64 != null) m.SetTexture("_BlueNoiseTex", blueNoise64);
                 m.SetFloat("_FogDensity", 0.045f);
                 m.SetFloat("_NearMarchRange", 40.0f);
+                m.SetFloat("_LocalLightTintStrength", 1.05f);
                 m.SetFloat("_GroundDriftDensity", 0.11f);
                 m.SetFloat("_GroundDriftHeight", 1.65f);
                 m.SetFloat("_GroundDriftScale", 0.055f);

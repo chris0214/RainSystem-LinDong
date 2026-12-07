@@ -157,13 +157,10 @@ MonoBehaviour:
       Data: 1
     - Name: 
       Entry: 7
-      Data: 9|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 9|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
-      Data: 0.2
-    - Name: max
-      Entry: 4
-      Data: 6
+      Data: 0.1
     - Name: 
       Entry: 8
       Data: 
@@ -331,13 +328,10 @@ MonoBehaviour:
       Data: 1
     - Name: 
       Entry: 7
-      Data: 18|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 18|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
       Data: 0
-    - Name: max
-      Entry: 4
-      Data: 2
     - Name: 
       Entry: 8
       Data: 
@@ -445,13 +439,10 @@ MonoBehaviour:
       Data: 1
     - Name: 
       Entry: 7
-      Data: 24|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 24|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
       Data: 0
-    - Name: max
-      Entry: 4
-      Data: 3
     - Name: 
       Entry: 8
       Data: 
@@ -900,13 +891,10 @@ MonoBehaviour:
       Data: 1
     - Name: 
       Entry: 7
-      Data: 47|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 47|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
       Data: 0
-    - Name: max
-      Entry: 4
-      Data: 2
     - Name: 
       Entry: 8
       Data: 
@@ -1024,19 +1012,17 @@ MonoBehaviour:
     - Name: tooltip
       Entry: 1
       Data: 'Global snow ground/prop coverage: 0.6=sparse dusting, 1.0=natural patchy
-        cobbles, 1.6~2.0=100% full unbroken snow blanket.'
+        cobbles, 1.6~2.0=100% full unbroken snow blanket (up to 4.0 via custom numeric
+        entry).'
     - Name: 
       Entry: 8
       Data: 
     - Name: 
       Entry: 7
-      Data: 54|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 54|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
       Data: 0
-    - Name: max
-      Entry: 4
-      Data: 2
     - Name: 
       Entry: 8
       Data: 
@@ -1094,19 +1080,16 @@ MonoBehaviour:
     - Name: tooltip
       Entry: 1
       Data: 'Global snow blanket thickness: 0.3=thin frost rime, 0.8=balanced cushion,
-        1.4~2.0=deep plush snow blanket with stronger lofting & footprints.'
+        1.4~2.0=deep plush snow blanket (up to 4.0 via custom numeric entry).'
     - Name: 
       Entry: 8
       Data: 
     - Name: 
       Entry: 7
-      Data: 58|UnityEngine.RangeAttribute, UnityEngine.CoreModule
+      Data: 58|UnityEngine.MinAttribute, UnityEngine.CoreModule
     - Name: min
       Entry: 4
       Data: 0
-    - Name: max
-      Entry: 4
-      Data: 2
     - Name: 
       Entry: 8
       Data: 

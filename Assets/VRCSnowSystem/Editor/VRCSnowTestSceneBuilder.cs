@@ -120,6 +120,31 @@ namespace VRCSnow.Editor
 
             string[] shaderPaths = AssetDatabase.FindAssets("t:Shader", new[] { VRCSnowAssetBuilder.RootDir + "/Shaders" });
             int shaderErrorCount = 0;
+            int shaderWarnCount = 0;
+            int variantsCompiled = 0;
+            ShaderTagId lightModeTag = new ShaderTagId("LightMode");
+            string[][] baseVariantSets =
+            {
+                new string[0],
+                new[] { "VERTEXLIGHT_ON" },
+                new[] { "STEREO_INSTANCING_ON" },
+                new[] { "VERTEXLIGHT_ON", "STEREO_INSTANCING_ON" }
+            };
+            string[][] addVariantSets =
+            {
+                new[] { "DIRECTIONAL" },
+                new[] { "POINT" },
+                new[] { "SPOT" },
+                new[] { "POINT_COOKIE" },
+                new[] { "POINT", "STEREO_INSTANCING_ON" },
+                new[] { "SPOT", "STEREO_INSTANCING_ON" }
+            };
+            string[][] genericVariantSets =
+            {
+                new string[0],
+                new[] { "STEREO_INSTANCING_ON" }
+            };
+
             for (int i = 0; i < shaderPaths.Length; i++)
             {
                 string sp = AssetDatabase.GUIDToAssetPath(shaderPaths[i]);
@@ -135,12 +160,62 @@ namespace VRCSnow.Editor
                     }
                     else
                     {
+                        shaderWarnCount++;
                         Debug.LogWarning("[VRCSnowRelease][ShaderWarn] " + sp + ":" + msgs[m].line + " " + msgs[m].message);
+                    }
+                }
+
+                // Force-compile real D3D11 variants across all passes (including ForwardAdd POINT/SPOT/POINT_COOKIE & Stereo)
+                ShaderData sData = ShaderUtil.GetShaderData(sh);
+                if (sData != null && sData.SubshaderCount > 0)
+                {
+                    ShaderData.Subshader sub = sData.ActiveSubshader;
+                    for (int p = 0; p < sub.PassCount; p++)
+                    {
+                        ShaderData.Pass pass = sub.GetPass(p);
+                        string lm = pass.FindTagValue(lightModeTag).name ?? string.Empty;
+                        string[][] kwSets = lm == "ForwardAdd"
+                            ? addVariantSets
+                            : (lm == "ForwardBase" ? baseVariantSets : genericVariantSets);
+
+                        ShaderType[] stages = { ShaderType.Vertex, ShaderType.Fragment };
+                        for (int k = 0; k < kwSets.Length; k++)
+                        {
+                            for (int st = 0; st < stages.Length; st++)
+                            {
+                                if (!pass.HasShaderStage(stages[st])) continue;
+                                ShaderData.VariantCompileInfo info = pass.CompileVariant(
+                                    stages[st], kwSets[k], ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64);
+                                variantsCompiled++;
+                                if (!info.Success)
+                                {
+                                    shaderErrorCount++;
+                                    Debug.LogError("[VRCSnowRelease][D3DVariantFail] " + sp + " pass#" + p + "(" + lm + ") " + stages[st] + " [" + string.Join(",", kwSets[k]) + "]");
+                                }
+                                if (info.Messages != null)
+                                {
+                                    for (int mm = 0; mm < info.Messages.Length; mm++)
+                                    {
+                                        ShaderMessage msg = info.Messages[mm];
+                                        if (msg.severity == ShaderCompilerMessageSeverity.Error)
+                                        {
+                                            shaderErrorCount++;
+                                            Debug.LogError("[VRCSnowRelease][D3DError] " + sp + " pass#" + p + "(" + lm + ") " + stages[st] + " [" + string.Join(",", kwSets[k]) + "]:" + msg.line + " " + msg.message + " | " + msg.messageDetails);
+                                        }
+                                        else
+                                        {
+                                            shaderWarnCount++;
+                                            Debug.LogWarning("[VRCSnowRelease][D3DWarn] " + sp + " pass#" + p + "(" + lm + ") " + stages[st] + " [" + string.Join(",", kwSets[k]) + "]:" + msg.line + " " + msg.message);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            Debug.Log("[VRCSnowRelease] Audited " + shaderPaths.Length + " shaders, shaderErrors=" + shaderErrorCount);
+            Debug.Log("[VRCSnowRelease] Audited " + shaderPaths.Length + " shaders (" + variantsCompiled + " D3D11 variants compiled), shaderErrors=" + shaderErrorCount + ", shaderWarns=" + shaderWarnCount);
             if (shaderErrorCount > 0)
             {
                 EditorApplication.Exit(2);

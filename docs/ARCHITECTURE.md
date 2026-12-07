@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.1.0 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.2.0 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 
@@ -7,10 +7,10 @@
 | Global Property | Type | Packing / Meaning |
 | :--- | :---: | :--- |
 | `_UdonVRCSnow_Params` | `float4` | `x` = SnowIntensity `[0..1]`, `y` = SnowAccumulation `[0..1]`, `z` = DriftIntensity `[0..1]`, `w` = ActiveFlag (`1.0`) |
-| `_UdonVRCSnow_Wind` | `float4` | `xyz` = WindVelocity (m/s), `w` = Turbulence `[0..2]` |
-| `_UdonVRCSnow_SkyTint` | `float4` | `rgb` = Winter Ambient Sky Tint, `a` = SubsurfaceBoost `[0..3]` |
-| `_UdonVRCSnow_Style` | `float4` | `x` = DensityMul `[0.2..6.0]`, `y` = WindBuildup `[0..1]`, `z` = GlobalGlimmer `[0..2]`, `w` = BreakupContrast `[0..1]` |
-| `_UdonVRCSnow_Cover` | `float4` | `x` = GlobalCoverage `[0..2]`, `y` = GlobalThickness `[0..2]`, `z` = DeepSnowDepthMeters `[0..1.0]`, `w` = WalkMode (`1`=Wade-Through, `2`=Walk-On-Top) |
+| `_UdonVRCSnow_Wind` | `float4` | `xyz` = WindVelocity (m/s), `w` = Turbulence (soft `0..2`, hard `0..6`) |
+| `_UdonVRCSnow_SkyTint` | `float4` | `rgb` = Winter Ambient Sky Tint, `a` = SubsurfaceBoost (soft `0..3`, hard `0..6`) |
+| `_UdonVRCSnow_Style` | `float4` | `x` = DensityMul (soft `0.2..6.0`, hard `0.1..12.0`), `y` = WindBuildup `[0..1]`, `z` = GlobalGlimmer (soft `0..2`, hard `0..6`), `w` = BreakupContrast `[0..1]` |
+| `_UdonVRCSnow_Cover` | `float4` | `x` = GlobalCoverage (soft `0..2`, hard `0..4`), `y` = GlobalThickness (soft `0..2`, hard `0..4`), `z` = DeepSnowDepthMeters `[0..1.0]`, `w` = WalkMode (`1`=Wade-Through, `2`=Walk-On-Top) |
 | `_UdonVRCSnow_QualityTier` | `float` | Local per-player quality tier (`0=Ultra`, `1=Balanced`, `2=VR Lite`) |
 | `_UdonVRCSnow_ShowBlockersInEditor` | `float` | SceneView-only `NoSnowBlocker` preview flag (`0.0` in Game/VRChat) |
 | `_UdonVRCSnow_OccDepthTex` | `sampler2D` | 2048×2048 Orthographic Roof-Occlusion Depth RT (`RT_VRCSnow_HeightDepth`) + `_UdonVRCSnow_OccDepthTex_TexelSize` |
@@ -29,10 +29,10 @@
 
 | Shader Name | File | Purpose & PCVR Design Notes |
 | :--- | :--- | :--- |
-| `VRCSnow/Particle/GpuSnowVolume` | `VRCSnow_GpuSnowVolume.shader` | Zero-CPU 72,000-flake dual-box GPU snow volume (56% dense near box + 44% wide mid/far box, `0.2~6.0x` blizzard density), strict zero-penetration roof occlusion & 4-point-light scatter |
-| `VRCSnow/Particle/HeroSnowflake` | `VRCSnow_HeroSnowflake.shader` | Ultra-tier close-pass hero crystal particles, foot-step snow puffs & roof snow-shedding cascades (`_GateBySnowfall` toggle) |
-| `VRCSnow/Atmosphere/ParallaxSnowShells` | `VRCSnow_ParallaxSnowShells.shader` | 6 concentric wind-sheared snow cylinders + 2 zenith canopies; VR stereo eye-midpoint anchored for natural binocular depth |
-| `VRCSnow/Atmosphere/VolumetricSnowFog` | `VRCSnow_VolumetricSnowFog.shader` | 64² spectral blue-noise 3D Raymarch snow mist + ground spindrift (28/16 desktop, 20/14 VR stereo steps) + analytical far fog + indoor `<6.5m` early-out |
+| `VRCSnow/Particle/GpuSnowVolume` | `VRCSnow_GpuSnowVolume.shader` | Zero-CPU 72,000-flake dual-box GPU snow volume (56% dense near box + 44% wide mid/far box, soft `0.2~6.0x` / hard `0.1~12.0x` blizzard density), single-pass `ForwardBase` with zero-dependency **VRCLV v2/v3** local radiance + dynamic point/spot/area lights, dark-scene snow restraint (`_ShadowVisibility`), strict zero-penetration roof occlusion & `VERTEXLIGHT_ON` 4-point-light scatter |
+| `VRCSnow/Particle/HeroSnowflake` | `VRCSnow_HeroSnowflake.shader` | Ultra-tier close-pass hero crystal particles, foot-step snow puffs & roof snow-shedding cascades (`_GateBySnowfall` toggle), zero-dependency **VRCLV v2/v3** local radiance + dynamic light scatter |
+| `VRCSnow/Atmosphere/ParallaxSnowShells` | `VRCSnow_ParallaxSnowShells.shader` | 6 concentric wind-sheared snow cylinders + 2 zenith canopies; VR stereo eye-midpoint anchored; zero-dependency **VRCLV v2/v3** lighting, dark-scene snow restraint (`_ShadowVisibility`) & **Pass 2 `ForwardAdd`** real-time Unity Point/Spot light illumination (early range discard, auto-disabled in VR Lite) |
+| `VRCSnow/Atmosphere/VolumetricSnowFog` | `VRCSnow_VolumetricSnowFog.shader` | 64² spectral blue-noise 3D Raymarch snow mist + single-tap slope-following ground spindrift (wide `2.2~4.5m` slope tolerance) + analytical far fog + indoor `<6.5m` early-out + zero-dependency **VRCLV v2/v3** local tinting (`_LocalLightTintStrength`) + **Pass 2 `ForwardAdd`** closed-form analytical `atan` Point Light halos (0 loop, 0 banding) & 10-step volumetric Spot Light god-ray cones |
 | `VRCSnow/Atmosphere/DriftingSnow` | `VRCSnow_DriftingSnow.shader` | Optional legacy billboard ground spindrift (OFF by default; falls back safely when roof occlusion is off) |
 | `VRCSnow/Surface/LitSnowSurface` | `VRCSnow_SnowSurface.shader` | Standard PBR world snow: Triplanar, windward buildup, crevice-first fill, snow velvet, Chermain (2020) glint BRDF, optional vertex footprint sink & `UNITY_PASS_META` guard |
 | `VRCSnow/Overlay/SnowAccumOverlay` | `VRCSnow_SnowOverlay.shader` | Non-destructive transparent snow overlay (`Queue=Transparent-50`, `Layer 1`, `Offset -1, -1`) preserving `lilToon` / `Poiyomi` / custom shaders; supports SH + sun + `VERTEXLIGHT_ON` 4-point lights + lightweight `ForwardAdd`, Chermain glints, footprints & roof/blocker/mask-zone occlusion |
@@ -52,4 +52,9 @@
 - **Offline Houdini 22 / NumPy Bakers**: See [Tools/Houdini/README.md](../Tools/Houdini/README.md) for the exact 4-script ownership matrix (`bake_vrc_snow_houdini.py` → `v2` → `v14` → `v15`). All scripts guard `hou.isUIAvailable()` to prevent clearing an open Houdini GUI scene.
 - **In-Unity Non-Destructive Builder**: `Assets/VRCSnowSystem/Editor/VRCSnowAssetBuilder.cs` creates missing procedural meshes, RTs, materials, and prefabs while preserving existing user material/prefab customizations (explicit reset lives under `Tools → VRCSnow → 重置默认材质与预制体（覆盖）`).
 - **Artist Turnkey Quick Setup (`VRCSnowQuickSetupTool.cs`)**: Provides 1-click `.mat`/folder snow conversion (with automatic embedded-material cloning & scene swap), dual-mode scene object snow application (non-destructive `SnowAccumOverlay` for `lilToon`/`Poiyomi`/custom shaders vs PBR conversion + 1-click `Terrain` setup), unlimited Box/Cylinder `NoSnowBlocker` zones with smart selection bounds wrapping, auto-detected 1:1 transparent glass roof sealing, per-object snow overrides (Block / Follow Roof / Force Snow), and 3D soft-edge melt zones (`VRCSnowMaskZone`).
+- **Zero-Dependency VRC Light Volumes (`VRCLV` v2/v3) + Real-Time Point/Spot `ForwardAdd` Lighting (`v1.2.0`)**:
+  - `VRCSnow_Common.cginc` optionally enables (`#define VRCSNOW_ENABLE_VRCLV` on `SHADER_TARGET >= 35`) REDSIM's VRC Light Volumes v2/v3 global shader protocol (`_UdonLightVolumeEnabled`, `_UdonLightVolumeCount`, `_UdonLightVolumeUvw`, `_UdonLightVolumeInvWorldMatrix`, `_UdonLightVolumePointLight*`). Worlds with VRCLV installed automatically get 3D spatially-varying baked color & up to 128 dynamic point/spot/area lights across `VolumetricSnowFog`, `ParallaxSnowShells`, `GpuSnowVolume`, and `HeroSnowflake`; worlds without VRCLV fall back cleanly via a 1-scalar uniform branch to Unity Light Probes (`unity_SHAr/g/b.w`) with zero script dependency or extra texture reads.
+  - `VolumetricSnowFog` and `ParallaxSnowShells` add dedicated `ForwardAdd` passes for real-time Unity `Point` and `Spot` lights (analytical `atan` integral for zero-banding point halos + sphere-intersected 10-step god-ray cone march for spotlights; auto-skips Directional lights and VR Lite). `GpuSnowVolume` (72,000 quads) intentionally stays single-pass `ForwardBase` (`VERTEXLIGHT_ON` + VRCLV dynamic lights) to prevent multiplying vertex cost by light count.
+- **Blender/Houdini Soft Sliders & Dark-Scene Snow Restraint (`v1.2.0`)**:
+  - `VRCSnowEditorUI.DrawSoftSlider` keeps mouse dragging inside calibrated daily ranges while allowing direct numeric entry up to relaxed hard bounds (warm-gold highlight when out of soft bounds, zero snap-back). `_ShadowVisibility` (`0.08..1.0`) prevents airborne snowflakes and distant snow shells from glowing unnaturally in dark unlit corners while popping brightly under real-time or VRCLV lights.
 - **Multiplayer UdonSharp Sync**: `VRCSnowWeatherController` uses `BehaviourSyncMode.Manual` (0 continuous bandwidth), instant late-joiner first-packet snapping, round-robin stationary-filtered remote footprint stamping, and `SendCustomEvent("ApplySyncedEditorState")` for Play Mode / ClientSim editor tooling.

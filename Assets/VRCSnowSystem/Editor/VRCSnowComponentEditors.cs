@@ -38,12 +38,12 @@ namespace VRCSnow.Editor
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawField("targetSnowIntensity", "降雪强度", "目标空中降雪强度（0 ~ 1）。");
-                DrawField("snowDensityMultiplier", "密度倍率", "GPU 双壳循环雪盒与 6 层远景雪幕密度倍率（0.2 ~ 6.0x，4.6x 以上呈现密集暴风雪）。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("snowDensityMultiplier"), "密度倍率", "GPU 双壳循环雪盒与 6 层远景雪幕密度倍率（滑块 0.2~6.0x，右侧可手输至 12.0x 极端暴风雪）。", 0.2f, 6.0f, 0.1f, 12.0f);
                 DrawField("targetDriftIntensity", "贴地吹雪强度", "贴地风吹雪烟强度（0 ~ 1）。");
                 DrawField("targetWindVelocity", "目标风速 (m/s)", "世界空间风向与风速矢量。");
-                DrawField("targetTurbulence", "湍流紊乱度", "空中雪花乱舞与阵风涡流幅度（0 ~ 2）。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetTurbulence"), "湍流紊乱度", "空中雪花乱舞与阵风涡流幅度（滑块 0~2，右侧可手输至 6）。", 0f, 2f, 0f, 6.0f);
                 DrawField("targetSkyAmbientTint", "冬日环境色调", "雪雾与雪花的环境冷暖色调。");
-                DrawField("targetSubsurfaceBoost", "冰蓝背光增益", "雪花与积雪次表面背光散射增益。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetSubsurfaceBoost"), "冰蓝背光增益", "雪花与积雪次表面背光散射增益（滑块 0~3，右侧可手输至 6）。", 0f, 3f, 0f, 6.0f);
                 EditorGUILayout.EndVertical();
             }
 
@@ -58,8 +58,8 @@ namespace VRCSnow.Editor
                 }
                 DrawField("startPreAccumulated", "进场即已积雪", "勾选后世界加载瞬间直接处于积雪状态，无需等待慢慢堆积。");
                 DrawField("windBuildupWeight", "迎风面积雪权重", "让迎风山坡与建筑迎风侧自然挂雪。");
-                DrawField("globalSnowCoverage", "全局积雪覆盖率 (斑驳 ↔ 铺满)", "0.6=零星薄霜，1.0=自然斑驳石板，1.6~2.0=100% 铺满无缝雪毯。");
-                DrawField("globalSnowThickness", "全局积雪厚度 (薄霜 ↔ 厚雪)", "同步控制底面压平度、雪边隆起厚度、地形/雪床厚度与脚印深浅。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowCoverage"), "全局积雪覆盖率 (斑驳 ↔ 铺满)", "0.6=零星薄霜，1.0=自然斑驳石板，1.6~2.0=100% 铺满无缝雪毯（右侧可手输至 4.0）。", 0f, 2f, 0f, 4.0f);
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowThickness"), "全局积雪厚度 (薄霜 ↔ 厚雪)", "同步控制底面压平度、雪边隆起厚度、地形/雪床厚度与脚印深浅（右侧可手输至 4.0）。", 0f, 2f, 0f, 4.0f);
                 DrawField("deepSnowDepthMeters", "特厚物理深雪 (0 ~ 1.0 米)", "0.0m=常规雪景，0.4m=齐小腿，0.7m=齐膝，1.0m=1米齐腰厚雪（屋顶雪帽与地形同步长厚）。");
                 SerializedProperty walkProp = serializedObject.FindProperty("deepSnowWalkMode");
                 if (walkProp != null)
@@ -70,7 +70,7 @@ namespace VRCSnow.Editor
                         new[] { "0 - 趟雪埋腿开深沟 (Wade-Through)", "1 - 踩在厚雪顶上 (Walk-On-Top)" });
                 }
                 DrawField("roofSnowCapMaxScaleY", "1 米深雪屋顶雪帽倍增", "特厚深雪推到 1.0 米时，联动 3D 屋顶雪帽的纵向长厚倍率。");
-                DrawField("globalGlimmerIntensity", "全局雪晶星闪", "调节全场景雪地微晶星闪总强度。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalGlimmerIntensity"), "全局雪晶星闪", "调节全场景雪地微晶星闪总强度（滑块 0~2，右侧可手输至 6）。", 0f, 2f, 0f, 6.0f);
                 DrawField("globalBreakupContrast", "全局雪边破型", "调节积雪边缘自然噪点破型对比度。");
                 EditorGUILayout.EndVertical();
             }

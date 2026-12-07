@@ -15,12 +15,12 @@ namespace VRCSnow
     {
         [Header("1. Weather Target State (6+1 Presets / CloudSky Bridge)")]
         [Range(0f, 1f)] public float targetSnowIntensity = 0.82f;
-        [Range(0.2f, 6.0f)] public float snowDensityMultiplier = 2.25f;
+        [Min(0.1f)] public float snowDensityMultiplier = 2.25f;
         [Range(0f, 1f)] public float targetDriftIntensity = 0.52f;
         public Vector3 targetWindVelocity = new Vector3(2.2f, 0f, 1.1f);
-        [Range(0f, 2f)] public float targetTurbulence = 0.65f;
+        [Min(0f)] public float targetTurbulence = 0.65f;
         public Color targetSkyAmbientTint = new Color(0.84f, 0.90f, 0.98f, 1f);
-        [Range(0f, 3f)] public float targetSubsurfaceBoost = 1.25f;
+        [Min(0f)] public float targetSubsurfaceBoost = 1.25f;
 
         [Header("2. Surface Accumulation, Melting & Style")]
         [Tooltip("When enabled, surface snow builds up during snowfall and melts slowly when snowfall stops.")]
@@ -32,12 +32,12 @@ namespace VRCSnow
         public float snowMeltSpeed = 0.04f;
         public bool startPreAccumulated = true;
         [Range(0f, 1f)] public float windBuildupWeight = 0.55f;
-        [Range(0f, 2f)] public float globalGlimmerIntensity = 0.72f;
+        [Min(0f)] public float globalGlimmerIntensity = 0.72f;
         [Range(0f, 1f)] public float globalBreakupContrast = 0.45f;
-        [Tooltip("Global snow ground/prop coverage: 0.6=sparse dusting, 1.0=natural patchy cobbles, 1.6~2.0=100% full unbroken snow blanket.")]
-        [Range(0f, 2f)] public float globalSnowCoverage = 1.02f;
-        [Tooltip("Global snow blanket thickness: 0.3=thin frost rime, 0.8=balanced cushion, 1.4~2.0=deep plush snow blanket with stronger lofting & footprints.")]
-        [Range(0f, 2f)] public float globalSnowThickness = 0.82f;
+        [Tooltip("Global snow ground/prop coverage: 0.6=sparse dusting, 1.0=natural patchy cobbles, 1.6~2.0=100% full unbroken snow blanket (up to 4.0 via custom numeric entry).")]
+        [Min(0f)] public float globalSnowCoverage = 1.02f;
+        [Tooltip("Global snow blanket thickness: 0.3=thin frost rime, 0.8=balanced cushion, 1.4~2.0=deep plush snow blanket (up to 4.0 via custom numeric entry).")]
+        [Min(0f)] public float globalSnowThickness = 0.82f;
         [Tooltip("Extreme physical deep snow depth in meters: 0.0m=normal snow, 0.4m=calf-deep, 0.7m=knee-deep, 1.0m=waist-deep snowdrifts.")]
         [Range(0f, 1.0f)] public float deepSnowDepthMeters = 0.0f;
         [Tooltip("0 = Wade-Through (趟雪埋腿开深沟, carve up to 0.88m trench), 1 = Walk-On-Top (踩在厚雪顶上, rises walkable collider & carves 25cm craters).")]
@@ -263,11 +263,11 @@ namespace VRCSnow
             _currentSnow = Mathf.Clamp01(targetSnowIntensity);
             _currentDrift = Mathf.Clamp01(targetDriftIntensity);
             _currentWind = targetWindVelocity;
-            _currentTurbulence = Mathf.Max(0f, targetTurbulence);
+            _currentTurbulence = Mathf.Clamp(targetTurbulence, 0f, 6.0f);
             _currentSkyTint = targetSkyAmbientTint;
-            _currentSubsurface = Mathf.Max(0f, targetSubsurfaceBoost);
-            _currentSnowCoverage = Mathf.Clamp(globalSnowCoverage, 0f, 2f);
-            _currentSnowThickness = Mathf.Clamp(globalSnowThickness, 0f, 2f);
+            _currentSubsurface = Mathf.Clamp(targetSubsurfaceBoost, 0f, 6.0f);
+            _currentSnowCoverage = Mathf.Clamp(globalSnowCoverage, 0f, 4.0f);
+            _currentSnowThickness = Mathf.Clamp(globalSnowThickness, 0f, 4.0f);
             _currentDeepSnowDepth = Mathf.Clamp(deepSnowDepthMeters, 0f, 1.0f);
 
             if (!autoAccumulateFromSnowfall)
@@ -347,16 +347,16 @@ namespace VRCSnow
             if (!syncWeatherOverNetwork) return;
 
             targetSnowIntensity = Mathf.Clamp01(_syncedSnowIntensity);
-            snowDensityMultiplier = Mathf.Clamp(_syncedDensityMultiplier, 0.2f, 6.0f);
+            snowDensityMultiplier = Mathf.Clamp(_syncedDensityMultiplier, 0.1f, 12.0f);
             targetDriftIntensity = Mathf.Clamp01(_syncedDriftIntensity);
             autoAccumulateFromSnowfall = _syncedAutoAccumulate;
             manualSnowAccumulation = Mathf.Clamp01(_syncedManualAccumulation);
             targetWindVelocity = _syncedWindVelocity;
-            targetTurbulence = Mathf.Clamp(_syncedTurbulence, 0f, 2f);
+            targetTurbulence = Mathf.Clamp(_syncedTurbulence, 0f, 6.0f);
             targetSkyAmbientTint = _syncedSkyTint;
-            targetSubsurfaceBoost = Mathf.Max(0f, _syncedSubsurfaceBoost);
-            globalSnowCoverage = Mathf.Clamp(_syncedSnowCoverage, 0f, 2f);
-            globalSnowThickness = Mathf.Clamp(_syncedSnowThickness, 0f, 2f);
+            targetSubsurfaceBoost = Mathf.Clamp(_syncedSubsurfaceBoost, 0f, 6.0f);
+            globalSnowCoverage = Mathf.Clamp(_syncedSnowCoverage, 0f, 4.0f);
+            globalSnowThickness = Mathf.Clamp(_syncedSnowThickness, 0f, 4.0f);
             deepSnowDepthMeters = Mathf.Clamp(_syncedDeepSnowDepth, 0f, 1.0f);
             deepSnowWalkMode = Mathf.Clamp(_syncedDeepSnowWalkMode, 0, 1);
 
@@ -559,11 +559,11 @@ namespace VRCSnow
             _currentSnow = Mathf.MoveTowards(_currentSnow, Mathf.Clamp01(targetSnowIntensity), snowTransitionSpeed * dt);
             _currentDrift = Mathf.MoveTowards(_currentDrift, Mathf.Clamp01(targetDriftIntensity), snowTransitionSpeed * 0.85f * dt);
             _currentWind = Vector3.Lerp(_currentWind, targetWindVelocity, Mathf.Clamp01(dt * 2.2f));
-            _currentTurbulence = Mathf.Lerp(_currentTurbulence, Mathf.Clamp(targetTurbulence, 0f, 2f), Mathf.Clamp01(dt * 2.2f));
+            _currentTurbulence = Mathf.Lerp(_currentTurbulence, Mathf.Clamp(targetTurbulence, 0f, 6.0f), Mathf.Clamp01(dt * 2.2f));
             _currentSkyTint = Color.Lerp(_currentSkyTint, targetSkyAmbientTint, Mathf.Clamp01(dt * 2.2f));
-            _currentSubsurface = Mathf.Lerp(_currentSubsurface, Mathf.Max(0f, targetSubsurfaceBoost), Mathf.Clamp01(dt * 2.2f));
-            _currentSnowCoverage = Mathf.Lerp(_currentSnowCoverage, Mathf.Clamp(globalSnowCoverage, 0f, 2f), Mathf.Clamp01(dt * 2.6f));
-            _currentSnowThickness = Mathf.Lerp(_currentSnowThickness, Mathf.Clamp(globalSnowThickness, 0f, 2f), Mathf.Clamp01(dt * 2.6f));
+            _currentSubsurface = Mathf.Lerp(_currentSubsurface, Mathf.Clamp(targetSubsurfaceBoost, 0f, 6.0f), Mathf.Clamp01(dt * 2.2f));
+            _currentSnowCoverage = Mathf.Lerp(_currentSnowCoverage, Mathf.Clamp(globalSnowCoverage, 0f, 4.0f), Mathf.Clamp01(dt * 2.6f));
+            _currentSnowThickness = Mathf.Lerp(_currentSnowThickness, Mathf.Clamp(globalSnowThickness, 0f, 4.0f), Mathf.Clamp01(dt * 2.6f));
             _currentDeepSnowDepth = Mathf.Lerp(_currentDeepSnowDepth, Mathf.Clamp(deepSnowDepthMeters, 0f, 1.0f), Mathf.Clamp01(dt * 2.8f));
 
             if (autoAccumulateFromSnowfall)
@@ -1237,7 +1237,7 @@ namespace VRCSnow
         {
             if (heroSnowflakeParticles == null) return;
 
-            float dens = Mathf.Clamp(snowDensityMultiplier, 0.2f, 6.0f);
+            float dens = Mathf.Clamp(snowDensityMultiplier, 0.1f, 12.0f);
             float tierScale = (qualityTier == 0) ? 1.0f : 0.0f;
             float rate = Mathf.Min(1200f, _currentSnow * dens * maxHeroEmission * tierScale);
 
@@ -1257,13 +1257,13 @@ namespace VRCSnow
             VRCShader.SetGlobalVector(_idWind, new Vector4(_currentWind.x, _currentWind.y, _currentWind.z, _currentTurbulence));
             VRCShader.SetGlobalVector(_idSkyTint, new Vector4(_currentSkyTint.r, _currentSkyTint.g, _currentSkyTint.b, _currentSubsurface));
             VRCShader.SetGlobalVector(_idStyle, new Vector4(
-                Mathf.Clamp(snowDensityMultiplier, 0.2f, 6.0f),
+                Mathf.Clamp(snowDensityMultiplier, 0.1f, 12.0f),
                 Mathf.Clamp01(windBuildupWeight),
-                Mathf.Clamp(globalGlimmerIntensity, 0f, 2f),
+                Mathf.Clamp(globalGlimmerIntensity, 0f, 6.0f),
                 Mathf.Clamp01(globalBreakupContrast)));
             VRCShader.SetGlobalVector(_idCover, new Vector4(
-                Mathf.Clamp(_currentSnowCoverage, 0f, 2f),
-                Mathf.Clamp(_currentSnowThickness, 0f, 2f),
+                Mathf.Clamp(_currentSnowCoverage, 0f, 4.0f),
+                Mathf.Clamp(_currentSnowThickness, 0f, 4.0f),
                 Mathf.Clamp(_currentDeepSnowDepth, 0f, 1.25f),
                 (deepSnowWalkMode == 1) ? 2.0f : 1.0f));
             VRCShader.SetGlobalFloat(_idQualityTier, (float)qualityTier);
@@ -1369,12 +1369,12 @@ namespace VRCSnow
                 cloudSkySyncMode = 0;
             }
             targetSnowIntensity = Mathf.Clamp01(snowIntensity);
-            snowDensityMultiplier = Mathf.Clamp(densityMul, 0.2f, 6.0f);
+            snowDensityMultiplier = Mathf.Clamp(densityMul, 0.1f, 12.0f);
             targetDriftIntensity = Mathf.Clamp01(driftIntensity);
             targetWindVelocity = windVelocity;
-            targetTurbulence = Mathf.Clamp(turbulence, 0f, 2f);
+            targetTurbulence = Mathf.Clamp(turbulence, 0f, 6.0f);
             targetSkyAmbientTint = skyTint;
-            targetSubsurfaceBoost = Mathf.Max(0f, subsurfaceBoost);
+            targetSubsurfaceBoost = Mathf.Clamp(subsurfaceBoost, 0f, 6.0f);
             autoAccumulateFromSnowfall = autoAccum;
             manualSnowAccumulation = Mathf.Clamp01(manualAccum);
             PublishNetworkState();
@@ -1401,8 +1401,8 @@ namespace VRCSnow
 
         public void SetSnowCoverageAndThickness(float coverage, float thickness)
         {
-            globalSnowCoverage = Mathf.Clamp(coverage, 0f, 2f);
-            globalSnowThickness = Mathf.Clamp(thickness, 0f, 2f);
+            globalSnowCoverage = Mathf.Clamp(coverage, 0f, 4.0f);
+            globalSnowThickness = Mathf.Clamp(thickness, 0f, 4.0f);
             PublishNetworkState();
         }
 

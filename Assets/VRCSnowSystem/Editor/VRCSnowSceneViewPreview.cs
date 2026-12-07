@@ -357,18 +357,18 @@ namespace VRCSnow.Editor
 
             Shader.SetGlobalVector("_UdonVRCSnow_Params", new Vector4(snow, accum, drift, 1.0f));
             Shader.SetGlobalVector("_UdonVRCSnow_Wind", new Vector4(
-                ctrl.targetWindVelocity.x, ctrl.targetWindVelocity.y, ctrl.targetWindVelocity.z, ctrl.targetTurbulence));
+                ctrl.targetWindVelocity.x, ctrl.targetWindVelocity.y, ctrl.targetWindVelocity.z, Mathf.Clamp(ctrl.targetTurbulence, 0f, 6.0f)));
             Shader.SetGlobalVector("_UdonVRCSnow_SkyTint", new Vector4(
-                ctrl.targetSkyAmbientTint.r, ctrl.targetSkyAmbientTint.g, ctrl.targetSkyAmbientTint.b, ctrl.targetSubsurfaceBoost));
+                ctrl.targetSkyAmbientTint.r, ctrl.targetSkyAmbientTint.g, ctrl.targetSkyAmbientTint.b, Mathf.Clamp(ctrl.targetSubsurfaceBoost, 0f, 6.0f)));
             Shader.SetGlobalVector("_UdonVRCSnow_Style", new Vector4(
-                Mathf.Clamp(ctrl.snowDensityMultiplier, 0.2f, 6.0f),
+                Mathf.Clamp(ctrl.snowDensityMultiplier, 0.1f, 12.0f),
                 Mathf.Clamp01(ctrl.windBuildupWeight),
-                Mathf.Clamp(ctrl.globalGlimmerIntensity, 0f, 2f),
+                Mathf.Clamp(ctrl.globalGlimmerIntensity, 0f, 6.0f),
                 Mathf.Clamp01(ctrl.globalBreakupContrast)));
             float deepD = Mathf.Clamp(ctrl.deepSnowDepthMeters, 0f, 1.0f);
             Shader.SetGlobalVector("_UdonVRCSnow_Cover", new Vector4(
-                Mathf.Clamp(ctrl.globalSnowCoverage, 0f, 2f),
-                Mathf.Clamp(ctrl.globalSnowThickness, 0f, 2f),
+                Mathf.Clamp(ctrl.globalSnowCoverage, 0f, 4.0f),
+                Mathf.Clamp(ctrl.globalSnowThickness, 0f, 4.0f),
                 deepD,
                 (ctrl.deepSnowWalkMode == 1) ? 2.0f : 1.0f));
             Shader.SetGlobalFloat("_UdonVRCSnow_QualityTier", (float)ctrl.qualityTier);

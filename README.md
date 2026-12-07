@@ -13,7 +13,11 @@
 
 ## 核心特性 (Features)
 
-- **美术 3 分钟开箱即用：一键赋予雪地材质/地形 + 屋顶防漏雪全链路自愈 + 精准设置哪里积雪 / 哪里不积雪（同步 `RainSystem-XinYu v1.4.2`）**：
+- **实时 Point/Spot 3D 体积雪雾光晕 + 零依赖 VRC Light Volumes (VRCLV v2/v3) + 软滑块暗部克制（v1.2.0，同步 `RainSystem-XinYu v1.5.0` 核心亮点）**：
+  - **实时路灯与聚光灯丁达尔锥光（`ForwardAdd`）**：`VolumetricSnowFog` 搭载闭式解析 `atan` 点光积分（0 循环零条纹）与聚光灯 10 步体积锥光步进，`ParallaxSnowShells` 支持点光/聚光灯远景雪幕照亮，无需额外脚本即自动响应场景所有 Unity `Point`/`Spot` 灯光；同时贴地吹雪优化为单次高度采样 + 宽斜坡容差，起伏山路与斜坡街道顺滑贴合不浮空、不穿顶；
+  - **零依赖自动接入 VRC Light Volumes (v2/v3)**：在 `VRCSnow_Common.cginc` 内置轻量零依赖 VRCLV 采样协议，世界安装 VRCLV 后自动让近景 72k 雪花、6 层雪幕、3D 雪雾与英雄雪花随街灯、暖窗、霓虹牌与动态点光实时染色；未安装 VRCLV 时单标量分支自动回退 Unity Light Probes，零报错零依赖；
+  - **Blender/Houdini 风格软滑块 + 夜景暗部飘雪克制（`_ShadowVisibility`）**：日常拖拽顺滑限制在常用舒适区，右侧输入框支持直接手输超大极端值（暖金提示绝不回弹，运行时/网络同步硬上限同步放宽）；控制面板首屏直出「暗部飘雪克制」「路灯光晕」「VRCLV 染色」「贴地吹雪」直调条，夜景纯暗角飘雪不再惨白自发光。
+- **美术 3 分钟开箱即用：一键赋予雪地材质/地形 + 屋顶防漏雪全链路自愈 + 精准设置哪里积雪 / 哪里不积雪（v1.1.0 ~ v1.1.1）**：
   - **一键给材质/文件夹赋予雪地**：在 Project 窗口右键 `.mat` 或文件夹，或在 `Tools → VRCSnow → 快速接入与防雪区` 拖入材质，一键保留原贴图/法线/UV 与色彩并自动补全 4 张雪效贴图（提供「通用地面/屋顶」「踩雪主干道」「墙面/立柱」「植物/树叶」四档，内嵌只读材质自动克隆并替换场景引用）；
   - **双模式场景物体与 Unity Terrain 一键接入**：支持 **非破坏式积雪叠加层（`VRCSnow/Overlay/SnowAccumOverlay`，100% 保留 `lilToon` / `Poiyomi` / 自定义 Shader）** 与 **一键转积雪 PBR（零额外 DrawCall）**；自动识别场景未配置 `Terrain`（支持面板、Hierarchy 右键与 Terrain 组件 `⋮` 菜单），**100% 保留已刷地形贴图**，支持「选中材质调参」与「恢复默认」；
   - **屋顶防漏雪引用丢失一键修复与全链路自愈**：覆盖升级/解包后若 `OverheadOcclusionCamera` 或 `RT_VRCSnow_HeightDepth` 引用丢失，控制面板顶部与体检窗口直接提示精准原因并支持 **「一键修复」**，同时具备编辑态与 UdonSharp 运行态自动找回自愈；
@@ -41,7 +45,7 @@
 ## 快速安装 (Quick Start)
 
 ### 方式 A：导入 Release `.unitypackage`（推荐）
-1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.1.1-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
+1. 前往 [Releases 页面](https://github.com/chris0214/RainSystem-LinDong/releases) 下载 `VRCSnowSystem-v1.2.0-PCVR-Core.unitypackage`（纯净核心包，**不含 Demo 场景**）。
 2. 在你的 VRChat Unity 工程中通过 `Assets → Import Package → Custom Package...` 导入（内置 [README_接入指南.md](Assets/VRCSnowSystem/README_接入指南.md)）。
 3. 将 `Assets/VRCSnowSystem/Prefabs/VRCSnowWeatherRig.prefab` 拖入场景根节点。
 4. 打开菜单 **`Tools → VRCSnow → 控制面板`**：
@@ -68,7 +72,7 @@ RainSystem-LinDong/
 │   ├── Presets/          # 5 套 Poly Haven CC0 室外建筑积雪预设材质
 │   └── README_接入指南.md # 美术 3 分钟开箱快速接入指南
 ├── Tools/Houdini/        # Houdini 22 离线 Python 烘焙脚本与使用说明
-├── docs/ARCHITECTURE.md  # v1.1.0 架构、渲染预算与全局 Shader 变量契约
+├── docs/ARCHITECTURE.md  # v1.2.0 架构、渲染预算、VRCLV 与全局 Shader 变量契约
 ├── LICENSE               # MIT License
 ├── THIRD_PARTY_NOTICES.md
 └── README.md

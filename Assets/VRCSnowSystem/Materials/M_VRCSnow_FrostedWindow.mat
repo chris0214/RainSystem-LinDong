@@ -35,24 +35,24 @@ Material:
     m_Ints: []
     m_Floats:
     - _BacklitTranslucency: 0.42
-    - _BeadStrength: 0.92
-    - _BlurStrength: 0.0125
-    - _CrustDetail: 1.15
+    - _BeadStrength: 0.65
+    - _BlurStrength: 0.00678
+    - _CrustDetail: 0.88
     - _FresnelStrength: 0.45
-    - _FrostAmount: 1.08
-    - _FrostOpacity: 0.3
+    - _FrostAmount: 1.25
+    - _FrostOpacity: 0.339
     - _GlassReflection: 0.62
-    - _IceDetailScale: 4.74
+    - _IceDetailScale: 6
     - _IceDispersion: 0
-    - _IceParallaxDepth: 0.042
-    - _IceTiling: 0.65
-    - _IceVariation: 0.45
+    - _IceParallaxDepth: 0.0469
+    - _IceTiling: 0.4
+    - _IceVariation: 1
     - _LinkVRCSnowWeather: 1
     - _MaxGrabHDR: 6
     - _MinFrostBase: 0.58
-    - _NormalStrength: 1.186
+    - _NormalStrength: 1.8
     - _RandomSeed: 13.7
-    - _RefractionStrength: 0.017
+    - _RefractionStrength: 0.04
     - _SparkleStrength: 0.86
     m_Colors:
     - _FrostColor: {r: 0.94, g: 0.98, b: 1, a: 1}

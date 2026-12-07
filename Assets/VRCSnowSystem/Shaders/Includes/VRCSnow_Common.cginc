@@ -133,12 +133,12 @@ inline float VRCSnow_GetBreakupBias(float localFallback)
 
 inline float VRCSnow_GetGlobalCoverage(float localFallback)
 {
-    return (_UdonVRCSnow_Params.w > 0.5 && _UdonVRCSnow_Cover.w > 0.5) ? clamp(_UdonVRCSnow_Cover.x, 0.0, 2.0) : localFallback;
+    return (_UdonVRCSnow_Params.w > 0.5 && _UdonVRCSnow_Cover.w > 0.5) ? clamp(_UdonVRCSnow_Cover.x, 0.0, 4.0) : localFallback;
 }
 
 inline float VRCSnow_GetGlobalThickness(float localFallback)
 {
-    return (_UdonVRCSnow_Params.w > 0.5 && _UdonVRCSnow_Cover.w > 0.5) ? clamp(_UdonVRCSnow_Cover.y, 0.0, 2.0) : localFallback;
+    return (_UdonVRCSnow_Params.w > 0.5 && _UdonVRCSnow_Cover.w > 0.5) ? clamp(_UdonVRCSnow_Cover.y, 0.0, 4.0) : localFallback;
 }
 
 inline float VRCSnow_GetDeepSnowDepth(float localFallback)
@@ -578,6 +578,49 @@ inline float VRCSnow_EvalFootprintSelfShadow(float3 worldPos, float3 lightDirWS,
 }
 
 // ============================================================================
+// Combined Single-Tap Overhead Height + Roof/Mask Exposure (v1.2.0)
+// Used by VolumetricSnowFog so ground-hugging snow mist & spindrift track
+// sloped roads/terrain with 0 extra depth texture reads!
+// ============================================================================
+inline float VRCSnow_SampleOverheadHeightAndExposure(float3 worldPos, out float surfaceY, out float hasSurface)
+{
+    surfaceY = 0.0;
+    hasSurface = 0.0;
+
+    float boxExp = VRCSnow_SampleCustomMaskBoxes(worldPos, 0.5);
+    float invDiam = _UdonVRCSnow_OccOrigin.w;
+    if (invDiam <= 1e-5)
+    {
+        return boxExp;
+    }
+
+    float2 uv;
+    uv.x = (worldPos.x - _UdonVRCSnow_OccOrigin.x) * invDiam + 0.5;
+    uv.y = (worldPos.z - _UdonVRCSnow_OccOrigin.z) * invDiam + 0.5;
+
+    float2 edgeDist = min(uv, 1.0 - uv);
+    float boundsFade = saturate(min(edgeDist.x, edgeDist.y) * 16.0);
+    if (boundsFade <= 0.001)
+    {
+        return boxExp;
+    }
+
+    float validHit = 0.0;
+    float topY = VRCSnow_DecodeOccDepthToTopY(uv, validHit);
+    surfaceY = topY;
+    hasSurface = validHit * boundsFade;
+    if (validHit < 0.5)
+    {
+        return boxExp;
+    }
+
+    float bias = max(0.05, _UdonVRCSnow_OccRange.z);
+    float softness = max(0.05, _UdonVRCSnow_OccRange.w);
+    float exposed = saturate((worldPos.y - (topY - bias - softness)) / softness);
+    return min(boxExp, lerp(1.0, exposed, boundsFade));
+}
+
+// ============================================================================
 // 3D Aerial Glimmer / Scintillation Helper
 // ============================================================================
 inline float VRCSnow_SampleAerialGlimmer(sampler3D volumeTex, float3 worldPos, float randomSeed, float scale, float speed)
@@ -586,5 +629,205 @@ inline float VRCSnow_SampleAerialGlimmer(sampler3D volumeTex, float3 worldPos, f
     float g = tex3D(volumeTex, uvw).b;
     return saturate((g - 0.38) * 2.55);
 }
+
+// ============================================================================
+// Zero-Dependency Local Scene Illumination (VRC Light Volumes v2/v3 Auto-Compat + Unity Light Probes!)
+// Enabled in SM 3.5+ atmospheric/particle shaders via #define VRCSNOW_ENABLE_VRCLV.
+// Zero cost (1 scalar branch) when VRCLV is not installed; auto-reads baked 3D voxel light
+// & dynamic VRCLV point/spot/area lights when active, falling back cleanly to Unity Light Probes!
+// ============================================================================
+#if defined(VRCSNOW_ENABLE_VRCLV) && SHADER_TARGET >= 35
+
+uniform float _UdonLightVolumeEnabled;
+uniform float _UdonLightVolumeCount;
+uniform float _UdonLightVolumeAdditiveCount;
+uniform float _UdonLightVolumeAdditiveMaxOverdraw;
+uniform float _UdonLightVolumeProbesBlend;
+uniform float _UdonLightVolumeSharpBounds;
+uniform float _UdonPointLightVolumeCount;
+
+uniform float4x4 _UdonLightVolumeInvWorldMatrix[32];
+uniform float4   _UdonLightVolumeUvwScale[96];
+uniform float4   _UdonLightVolumeColor[32];
+uniform float4   _UdonLightVolumeInvLocalEdgeSmooth[32];
+
+uniform float4   _UdonPointLightVolumePosition[128];
+uniform float4   _UdonPointLightVolumeColor[128];
+uniform float4   _UdonPointLightVolumeDirection[128];
+uniform float4   _UdonPointLightVolumeCustomID[128];
+
+uniform Texture3D _UdonLightVolume;
+uniform SamplerState sampler_UdonLightVolume;
+
+inline float3 VRCSnow_VRCLV_SampleL0Atlas(uint volId, float3 localUVW)
+{
+    uint idx = volId * 3u;
+    float4 p0 = _UdonLightVolumeUvwScale[idx];
+    float4 p1 = _UdonLightVolumeUvwScale[idx + 1u];
+    float4 p2 = _UdonLightVolumeUvwScale[idx + 2u];
+    float3 atlasScale = float3(p0.w, p1.w, p2.w);
+    float3 uvw0 = p0.xyz + saturate(localUVW + 0.5) * atlasScale;
+    float3 l0 = _UdonLightVolume.SampleLevel(sampler_UdonLightVolume, uvw0, 0).rgb;
+    return max(float3(0.0, 0.0, 0.0), l0 * _UdonLightVolumeColor[volId].rgb);
+}
+
+inline float VRCSnow_VRCLV_EdgeMask(float3 localUVW, uint volId)
+{
+    float3 fade = saturate((0.5 - abs(localUVW)) * _UdonLightVolumeInvLocalEdgeSmooth[volId].xyz);
+    return fade.x * fade.y * fade.z;
+}
+
+// Samples local baked 3D radiance (VRCLV 3D Voxel Atlas when active, or Unity Light Probes L0 otherwise)
+inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
+{
+    float3 probeL0 = max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+    float3 accum = probeL0;
+
+    [branch] if (_UdonLightVolumeEnabled > 0.5)
+    {
+        uint volCount = min((uint)_UdonLightVolumeCount, 32u);
+        uint addCount = min((uint)_UdonLightVolumeAdditiveCount, volCount);
+        accum = float3(0.0, 0.0, 0.0);
+
+        // 1. Primary regular baked light volume (with smooth edge blend)
+        if (volCount > addCount)
+        {
+            uint idA = addCount;
+            float3 localA = float3(0.0, 0.0, 0.0);
+            [loop]
+            for (; idA < volCount; idA++)
+            {
+                localA = mul(_UdonLightVolumeInvWorldMatrix[idA], float4(worldPos, 1.0)).xyz;
+                if (all(abs(localA) <= 0.5)) break;
+            }
+
+            if (idA >= volCount)
+            {
+                accum = (_UdonLightVolumeProbesBlend > 0.5)
+                    ? probeL0
+                    : VRCSnow_VRCLV_SampleL0Atlas(volCount - 1u, localA);
+            }
+            else
+            {
+                float3 colA = VRCSnow_VRCLV_SampleL0Atlas(idA, localA);
+                float maskA = VRCSnow_VRCLV_EdgeMask(localA, idA);
+                if (maskA >= 0.995 || _UdonLightVolumeSharpBounds > 0.5)
+                {
+                    accum = colA;
+                }
+                else
+                {
+                    uint idB = idA + 1u;
+                    float3 localB = float3(0.0, 0.0, 0.0);
+                    [loop]
+                    for (; idB < volCount; idB++)
+                    {
+                        localB = mul(_UdonLightVolumeInvWorldMatrix[idB], float4(worldPos, 1.0)).xyz;
+                        if (all(abs(localB) <= 0.5)) break;
+                    }
+                    float3 colB = (idB < volCount)
+                        ? VRCSnow_VRCLV_SampleL0Atlas(idB, localB)
+                        : ((_UdonLightVolumeProbesBlend > 0.5) ? probeL0 : colA);
+                    accum = lerp(colB, colA, maskA);
+                }
+            }
+        }
+        else
+        {
+            accum = probeL0;
+        }
+
+        // 2. Additive glow volumes (warm cabin windows, neon signs, campfires; capped at 4 overdraw)
+        if (addCount > 0u)
+        {
+            uint maxOver = min(max((uint)_UdonLightVolumeAdditiveMaxOverdraw, 1u), 4u);
+            uint hits = 0u;
+            [loop]
+            for (uint aid = 0u; aid < addCount && hits < maxOver; aid++)
+            {
+                float3 localAdd = mul(_UdonLightVolumeInvWorldMatrix[aid], float4(worldPos, 1.0)).xyz;
+                if (all(abs(localAdd) <= 0.5))
+                {
+                    float m = VRCSnow_VRCLV_EdgeMask(localAdd, aid);
+                    accum += VRCSnow_VRCLV_SampleL0Atlas(aid, localAdd) * m;
+                    hits++;
+                }
+            }
+        }
+    }
+
+    return max(float3(0.0, 0.0, 0.0), accum);
+}
+
+// Samples VRCLV dynamic Point / Spot / Area lights for winter snow-mist & aerial snowflake scattering
+inline float3 VRCSnow_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)
+{
+    float3 sumLit = float3(0.0, 0.0, 0.0);
+
+    [branch] if (_UdonLightVolumeEnabled > 0.5 && _UdonPointLightVolumeCount > 0.5)
+    {
+        uint lightCount = min((uint)_UdonPointLightVolumeCount, 128u);
+        uint activeHits = 0u;
+        float g2 = hgG * hgG;
+
+        [loop]
+        for (uint pid = 0u; pid < lightCount && activeHits < maxActive; pid++)
+        {
+            float4 posData = _UdonPointLightVolumePosition[pid];
+            float3 toLight = posData.xyz - worldPos;
+            float distSq = dot(toLight, toLight);
+            float4 cidData = _UdonPointLightVolumeCustomID[pid];
+            float rangeSq = cidData.z;
+            if (rangeSq <= 1e-4 || distSq > rangeSq) continue;
+
+            float4 colData = _UdonPointLightVolumeColor[pid];
+            float invDist = rsqrt(max(distSq, 0.04));
+            float3 L = toLight * invDist;
+
+            float rangeFade = saturate(1.0 - distSq / rangeSq);
+            rangeFade *= rangeFade;
+            float att = rangeFade / (0.65 + distSq * 0.32);
+
+            // Spot light cone attenuation (negative posData.w indicates Spot light in VRCLV protocol)
+            if (posData.w < 0.0)
+            {
+                float4 spotDir = _UdonPointLightVolumeDirection[pid];
+                float cosOuter = (cidData.x < -0.5) ? rsqrt(1.0 + colData.w * colData.w) : colData.w;
+                float cosAng = dot(normalize(spotDir.xyz + float3(0.0, 1e-5, 0.0)), -L);
+                if (cosAng <= cosOuter) continue;
+                float coneFall = saturate((cosAng - cosOuter) / max(0.08, 1.0 - cosOuter));
+                att *= coneFall * coneFall;
+            }
+            else if (colData.w > 1.5)
+            {
+                // Area light (warm lit cabin windows / streetlamp signs): soft volumetric bloom
+                att = rangeFade / (1.0 + distSq * 0.22) * 0.72;
+            }
+
+            float cosTheta = dot(-viewDirToCam, L);
+            float denom = max(0.08, 1.0 + g2 - 2.0 * hgG * cosTheta);
+            float phase = lerp(0.55, (1.0 - g2) / pow(denom, 1.5), 0.55);
+
+            sumLit += max(float3(0.0, 0.0, 0.0), colData.rgb) * (att * phase);
+            activeHits++;
+        }
+    }
+
+    return sumLit;
+}
+
+#else
+
+inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
+{
+    return max(float3(0.0, 0.0, 0.0), float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w));
+}
+
+inline float3 VRCSnow_EvalVRCLV_DynamicLights(float3 worldPos, float3 viewDirToCam, float hgG, uint maxActive)
+{
+    return float3(0.0, 0.0, 0.0);
+}
+
+#endif
 
 #endif // VRCSNOW_COMMON_INCLUDED

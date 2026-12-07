@@ -25,8 +25,9 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
         _FakeDoFDistance ("Near Lens Bokeh DoF Distance (m)", Range(0.15, 2.0)) = 0.62
         _SoftParticleFade ("Soft Depth Particle InvFade", Range(0.2, 8.0)) = 2.6
         _GustBreakup ("3D Wind Squall Density Breakup", Range(0.0, 1.0)) = 0.38
-        _LightResponse ("Sun & 4-Point-Light Response", Range(0.0, 3.0)) = 0.92
+        _LightResponse ("Sun & Local Light Response", Range(0.0, 3.0)) = 0.92
         _SubsurfaceStrength ("Backlight Subsurface Glow", Range(0.0, 2.5)) = 0.55
+        _ShadowVisibility ("Dark Shadow Snow Subtlety", Range(0.08, 1.0)) = 0.62
         _GlimmerIntensity ("3D Aerial Ice Glimmer", Range(0.0, 2.5)) = 0.25
         [Toggle] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
@@ -59,6 +60,7 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
 
+            #define VRCSNOW_ENABLE_VRCLV
             #include "UnityCG.cginc"
             #include "Lighting.cginc"
             #include "Includes/VRCSnow_Common.cginc"
@@ -89,6 +91,7 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
             float _GustBreakup;
             float _LightResponse;
             float _SubsurfaceStrength;
+            float _ShadowVisibility;
             float _GlimmerIntensity;
             float _UseRoofOcclusion;
             float _FallbackSnow;
@@ -143,9 +146,14 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
                     }
                 #endif
 
+                // Zero-dependency VRC Light Volumes v2/v3 + Unity Light Probes local radiance
+                float3 localIrr = VRCSnow_SampleLocalSceneRadiance(worldPos);
+                float3 vrclvDyn = VRCSnow_EvalVRCLV_DynamicLights(worldPos, V, 0.42, 6u);
+                lit += localIrr * (0.40 + 0.42 * coreWeight) + vrclvDyn * (0.64 + 0.75 * coreWeight);
+
                 // Soft sky/ambient hemisphere fill so night snow is never pitch black nor chalk-white
-                half3 sh = max(half3(0.06, 0.08, 0.11), ShadeSH9(half4(N, 1.0)));
-                return lit * _LightResponse + sh * 0.62;
+                half3 sh = max(half3(0.05, 0.07, 0.10), ShadeSH9(half4(N, 1.0)));
+                return lit * _LightResponse + sh * 0.54;
             }
 
             v2f vert(appdata v)
@@ -343,6 +351,9 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
                 float3 skyTint = VRCSnow_GetSkyTint(float3(0.84, 0.90, 0.98));
                 float sssBoost = VRCSnow_GetSubsurfaceBoost(1.25);
                 half3 realLit = VRCSnow_EvalFlakeLighting(i.worldPos, N, V, flake.b);
+                float litLuma = dot((float3)realLit, float3(0.299, 0.587, 0.114));
+                float visLift = lerp(saturate(_ShadowVisibility), 1.0, smoothstep(0.12, 0.72, litLuma));
+                alpha *= lerp(0.58, 1.0, visLift);
 
                 // EasySnow-inspired 3D snow-clump top-lit / cool blue-grey underside depth shading!
                 float clumpTop = saturate(N.y * 0.62 + 0.54);
@@ -352,7 +363,7 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
                 float globalGlimmer = VRCSnow_GetGlimmerScale(1.0);
                 half3 sparkle = (realLit * 0.55 + skyTint * 0.45) * (flake.b * glimmer * _GlimmerIntensity * globalGlimmer * 0.55);
 
-                half3 bodyCol = ((realLit * 0.74 + skyTint * (0.28 + 0.14 * flake.b) * (0.55 + 0.30 * sssBoost)) * clumpShade + sparkle) * _TintColor.rgb;
+                half3 bodyCol = ((realLit * 0.76 + skyTint * (0.26 + 0.12 * flake.b) * (0.50 + 0.28 * sssBoost) * (half)visLift) * clumpShade + sparkle) * _TintColor.rgb;
                 bodyCol = min(bodyCol, half3(1.12, 1.15, 1.18));
                 half4 finalCol = half4(bodyCol, saturate(alpha));
                 UNITY_APPLY_FOG(i.fogCoord, finalCol);

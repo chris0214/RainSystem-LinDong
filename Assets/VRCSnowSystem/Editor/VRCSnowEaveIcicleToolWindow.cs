@@ -72,6 +72,7 @@ namespace VRCSnow.Editor
         private bool _allowSlopedEave = true;
         private int _randomSeed = 2026153;
         private Transform _parentTransform;
+        private Material _customIcicleMaterial;
 
         private static int SolidRaycastMask => ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
 
@@ -658,6 +659,192 @@ namespace VRCSnow.Editor
                     GUIUtility.ExitGUI();
                 }
             }
+
+            DrawIcicleAppearanceSection();
+        }
+
+        private void DrawIcicleAppearanceSection()
+        {
+            Material defaultMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
+            Material activeMat = _customIcicleMaterial != null ? _customIcicleMaterial : defaultMat;
+            if (activeMat == null) return;
+
+            if (!VRCSnowEditorUI.DrawSectionHeader("PanelIcicleColor", "冰凌配色与材质外观（支持自定义颜色与独立材质）", true))
+            {
+                return;
+            }
+
+            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+
+            EditorGUILayout.BeginHorizontal();
+            _customIcicleMaterial = (Material)EditorGUILayout.ObjectField(
+                new GUIContent("冰凌材质槽", "留空默认使用公用 M_VRCSnow_RefractiveIcicle；拖入或克隆独立材质可让不同屋檐拥有不同颜色。"),
+                _customIcicleMaterial, typeof(Material), false);
+            if (_customIcicleMaterial != null && GUILayout.Button("用默认", EditorStyles.miniButton, GUILayout.Width(52f)))
+            {
+                _customIcicleMaterial = null;
+                activeMat = defaultMat;
+            }
+            EditorGUILayout.EndHorizontal();
+
+            bool isDefaultShared = (_customIcicleMaterial == null || _customIcicleMaterial == defaultMat);
+            EditorGUILayout.LabelField(
+                isDefaultShared
+                    ? "当前编辑公用冰凌材质（修改将同步影响所有使用默认材质的冰凌）。"
+                    : $"当前编辑独立冰凌材质：{activeMat.name}（仅影响使用此材质的屋檐）。",
+                VRCSnowEditorUI.MiniMutedStyle);
+
+            // Check if current Hierarchy selection is an icicle object
+            Renderer selIcicleRenderer = null;
+            if (Selection.activeGameObject != null)
+            {
+                Renderer r = Selection.activeGameObject.GetComponent<Renderer>();
+                if (r != null && r.sharedMaterial != null && r.sharedMaterial.shader != null
+                    && r.sharedMaterial.shader.name == "VRCSnow/Props/RefractiveIcicle")
+                {
+                    selIcicleRenderer = r;
+                }
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button(new GUIContent("克隆独立冰凌材质", "复制一份独立材质到 Materials/Converted/，让单条屋檐自由改色不串色。"), EditorStyles.miniButtonLeft))
+            {
+                Material cloned = CloneCustomIcicleMaterial(activeMat);
+                if (cloned != null)
+                {
+                    _customIcicleMaterial = cloned;
+                    if (selIcicleRenderer != null)
+                    {
+                        Undo.RecordObject(selIcicleRenderer, "Assign Custom Icicle Material");
+                        selIcicleRenderer.sharedMaterial = cloned;
+                        EditorUtility.SetDirty(selIcicleRenderer);
+                    }
+                    SceneView.RepaintAll();
+                    GUIUtility.ExitGUI();
+                }
+            }
+            using (new EditorGUI.DisabledScope(selIcicleRenderer == null))
+            {
+                if (GUILayout.Button(new GUIContent("吸取选中冰凌", "载入当前选中冰凌物体正在使用的材质。"), EditorStyles.miniButtonMid))
+                {
+                    _customIcicleMaterial = selIcicleRenderer.sharedMaterial;
+                    activeMat = _customIcicleMaterial;
+                }
+                if (GUILayout.Button(new GUIContent("赋给选中冰凌", "将当前冰凌材质直接赋给场景中选中的冰凌物体。"), EditorStyles.miniButtonRight))
+                {
+                    Undo.RecordObject(selIcicleRenderer, "Apply Icicle Material");
+                    selIcicleRenderer.sharedMaterial = activeMat;
+                    EditorUtility.SetDirty(selIcicleRenderer);
+                    SceneView.RepaintAll();
+                }
+            }
+            EditorGUILayout.EndHorizontal();
+
+            VRCSnowEditorUI.DrawDivider();
+
+            EditorGUILayout.LabelField("一键冰凌色系预设：", EditorStyles.miniBoldLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("清透冰蓝", EditorStyles.miniButtonLeft))
+            {
+                ApplyIcicleColorPreset(activeMat,
+                    new Color(0.76f, 0.90f, 1.00f, 1f),
+                    new Color(0.34f, 0.54f, 0.74f, 1f),
+                    new Color(0.92f, 0.96f, 1.00f, 1f),
+                    new Color(0.87f, 0.90f, 0.95f, 1f));
+            }
+            if (GUILayout.Button("纯白水晶", EditorStyles.miniButtonMid))
+            {
+                ApplyIcicleColorPreset(activeMat,
+                    new Color(0.95f, 0.97f, 1.00f, 1f),
+                    new Color(0.68f, 0.74f, 0.82f, 1f),
+                    new Color(0.98f, 0.99f, 1.00f, 1f),
+                    new Color(0.95f, 0.96f, 0.98f, 1f));
+            }
+            if (GUILayout.Button("暖灯琥珀", EditorStyles.miniButtonMid))
+            {
+                ApplyIcicleColorPreset(activeMat,
+                    new Color(1.00f, 0.89f, 0.74f, 1f),
+                    new Color(0.74f, 0.48f, 0.26f, 1f),
+                    new Color(1.00f, 0.95f, 0.88f, 1f),
+                    new Color(0.96f, 0.92f, 0.88f, 1f));
+            }
+            if (GUILayout.Button("极光翠青", EditorStyles.miniButtonMid))
+            {
+                ApplyIcicleColorPreset(activeMat,
+                    new Color(0.62f, 0.96f, 0.90f, 1f),
+                    new Color(0.18f, 0.58f, 0.62f, 1f),
+                    new Color(0.86f, 0.99f, 0.96f, 1f),
+                    new Color(0.85f, 0.93f, 0.94f, 1f));
+            }
+            if (GUILayout.Button("樱粉幻想", EditorStyles.miniButtonRight))
+            {
+                ApplyIcicleColorPreset(activeMat,
+                    new Color(1.00f, 0.80f, 0.89f, 1f),
+                    new Color(0.76f, 0.38f, 0.58f, 1f),
+                    new Color(1.00f, 0.93f, 0.96f, 1f),
+                    new Color(0.96f, 0.91f, 0.94f, 1f));
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(2f);
+            DrawIcicleColorProp(activeMat, "_IceTint", "主体清透冰色", "冰凌折射主体的清透色调。");
+            DrawIcicleColorProp(activeMat, "_DeepRimTint", "厚冰边缘吸收色", "冰柱厚实边缘的比尔-朗伯深层吸收色。");
+            DrawIcicleColorProp(activeMat, "_CoreFrostTint", "内部霜芯气泡色", "冰柱内部冻结气泡与霜芯的颜色。");
+            DrawIcicleColorProp(activeMat, "_SnowCollarTint", "顶部雪融领口色", "冰凌贴近屋檐顶部挂雪融冰过渡区颜色。");
+
+            VRCSnowEditorUI.DrawDivider();
+            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_CoreCloudiness", "内部霜芯乳白度", 0f, 0.95f, "控制内部冻霜不透明度（越低越像透明玻璃冰）。", 0f, 0.95f);
+            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_FresnelStrength", "镜面冰缘反光", 0f, 2.5f, "控制冰柱边缘湿润镜面高光；右侧可手输至 6.0。", 0f, 6.0f);
+            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_SubsurfaceStrength", "逆光透亮辉光", 0f, 2.0f, "控制迎光/背光时的通透散射亮感；右侧可手输至 6.0。", 0f, 6.0f);
+
+            EditorGUILayout.EndVertical();
+        }
+
+        private static void DrawIcicleColorProp(Material mat, string prop, string label, string tooltip)
+        {
+            if (mat == null || !mat.HasProperty(prop)) return;
+            Color cur = mat.GetColor(prop);
+            EditorGUI.BeginChangeCheck();
+            Color next = EditorGUILayout.ColorField(new GUIContent(label, tooltip), cur, true, false, false);
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(mat, "Edit Icicle Color " + prop);
+                mat.SetColor(prop, next);
+                EditorUtility.SetDirty(mat);
+                SceneView.RepaintAll();
+            }
+        }
+
+        private static void ApplyIcicleColorPreset(Material mat, Color iceTint, Color deepRim, Color coreFrost, Color snowCollar)
+        {
+            if (mat == null) return;
+            Undo.RecordObject(mat, "Apply VRCSnow Icicle Color Preset");
+            if (mat.HasProperty("_IceTint")) mat.SetColor("_IceTint", iceTint);
+            if (mat.HasProperty("_DeepRimTint")) mat.SetColor("_DeepRimTint", deepRim);
+            if (mat.HasProperty("_CoreFrostTint")) mat.SetColor("_CoreFrostTint", coreFrost);
+            if (mat.HasProperty("_SnowCollarTint")) mat.SetColor("_SnowCollarTint", snowCollar);
+            EditorUtility.SetDirty(mat);
+            SceneView.RepaintAll();
+        }
+
+        private static Material CloneCustomIcicleMaterial(Material source)
+        {
+            if (source == null) return null;
+            string outDir = VRCSnowAssetBuilder.MatDir + "/Converted";
+            if (!Directory.Exists(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+            }
+            string assetPath = AssetDatabase.GenerateUniqueAssetPath(outDir + "/M_VRCSnow_Icicle_Custom.mat");
+            Material clone = new Material(source)
+            {
+                name = Path.GetFileNameWithoutExtension(assetPath)
+            };
+            AssetDatabase.CreateAsset(clone, assetPath);
+            AssetDatabase.SaveAssets();
+            EditorGUIUtility.PingObject(clone);
+            Debug.Log("[VRCSnow] Cloned custom icicle material -> " + assetPath);
+            return clone;
         }
 
         public void OnSceneGUI(SceneView sv, EditorWindow hostWindow)
@@ -792,7 +979,9 @@ namespace VRCSnow.Editor
 
         private void GenerateEaveIcicles(List<EaveSample> samples)
         {
-            Material matIcicle = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
+            Material matIcicle = _customIcicleMaterial != null
+                ? _customIcicleMaterial
+                : AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
             if (matIcicle == null)
             {
                 EditorUtility.DisplayDialog("VRCSnow", "未找到冰凌材质 M_VRCSnow_RefractiveIcicle.mat，请先执行一键生成核心资产。", "确定");

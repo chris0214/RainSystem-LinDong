@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.2 — VRChat PCVR 世界快速接入指南
+# VRCSnowSystem v1.2.3 — VRChat PCVR 世界快速接入指南
 
 面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11 / DX12 编辑器兼容）** 的实时降雪、积雪、1 米深雪、交互脚印、结冰窗、屋檐冰凌与实时路灯/VRCLV 光雾系统（无外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu) 命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
 
@@ -10,10 +10,10 @@
    - 覆盖升级旧版本后若深度相机或贴图引用异常，控制面板顶部与「体检与导出」会自动提示并可点击修复；
    - 在「体检与导出」页检查 `_CameraDepthTexture` 阴影方向光、第三方 `GrabPass` 水体/玻璃图层隔离、未封顶透明屋顶与 Terrain 设置。
 2. **给材质 / 场景物体 / 地形加积雪**：
-   - **按材质球处理**：在 Project 窗口选中 `.mat` 材质球或文件夹，**右键 → `VRCSnow -> 转为积雪材质 (原地)`** 或 **`克隆为积雪材质`**（也可在控制面板「快速接入」页拖入材质）。保留原贴图、法线、UV、颜色与 PBR 参数并自动补全 4 张雪效贴图；模型内嵌/只读材质会自动克隆至 `Materials/Converted/` 并替换场景引用。
+   - **按材质球处理**：在 Project 窗口选中 `.mat` 材质球或文件夹，**右键 → `VRCSnow -> 转为积雪材质 (原地)`** 或 **`克隆为积雪材质`**（也可在控制面板「快速接入」页拖入材质）。保留原贴图、法线与 UV Tiling/Offset、颜色与 PBR 参数并自动补全 4 张雪效贴图；模型内嵌/只读材质会自动克隆至 `Materials/Converted/` 并替换场景引用。误改后可随时点 **「还原原 Shader」**（重启 Unity 后仍有效）。
    - **按场景物体处理**：切到控制面板「快速接入」页（或 Hierarchy 右键 `VRCSnow`），选中地面、建筑或地形：
-     - **叠加积雪层**：适合 `lilToon` / `Poiyomi` / 自定义 Shader，在表面生成 `VRCSnow/Overlay/SnowAccumOverlay`（`Layer 1`），不改动原材质，随时可移除；
-     - **转为积雪 PBR**：适合 `Standard` / 普通 PBR 材质（自动跳过玻璃/水体，镂空树叶自动转 `LitSnowFoliage`），不增加额外 DrawCall；
+     - **叠加积雪层（整栋第三方建筑推荐）**：适合 `lilToon` / `Poiyomi` / 自定义 Shader，在表面生成 `VRCSnow/Overlay/SnowAccumOverlay`（`Layer 1`），不改动原材质，随时可移除；
+     - **转为积雪 PBR**：适合 `Standard` / 普通 PBR 材质，默认勾选 **「跳过纯竖直墙面」**（按子网格跳过外墙、窗框与立柱，避免整栋建筑换材质时墙壁变白；同时自动跳过玻璃/水体，镂空树叶自动转 `LitSnowFoliage`）。如需撤回，选中物体或建筑父节点点 **「还原原材质」**（或右键 `GameObject -> VRCSnow -> 还原原材质`），重启 Unity 后依然有效，也支持还原旧版本转换过的预制体建筑；
      - **Unity 地形积雪**：自动检测场景地形，绑定 `M_VRCSnow_SnowTerrain.mat` 并关闭 `Draw Instanced`，保留原有草地/泥土/石子图层。
 3. **屋顶防漏雪与无雪区域**：
    - **判定规则**：顶视正交深度相机（默认高度 `64m`、远裁面 `200m`、含 `Default` 与 `Layer 2`）从头顶俯拍遮挡高度，头顶有实心不透明屋顶的区域自动不积雪、不落雪。

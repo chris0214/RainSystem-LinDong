@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.2.2";
+        public const string ReleaseVersion = "v1.2.3";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -41,12 +41,22 @@ namespace VRCSnow.Editor
         [MenuItem("Tools/VRCSnow/一键生成核心资产与预制体", false, 5)]
         public static void BuildAllCoreAssetsMenu()
         {
+            if (Application.isPlaying)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 生成资产", "请先退出运行模式（Play Mode）后再生成或重建资产。", "知道了");
+                return;
+            }
             BuildAllCoreAssets(true, false);
         }
 
         [MenuItem("Tools/VRCSnow/重置默认材质与预制体（覆盖）", false, 6)]
         public static void ResetAllCoreAssetsMenu()
         {
+            if (Application.isPlaying)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 重置资产", "请先退出运行模式（Play Mode）后再重置默认材质与预制体。", "知道了");
+                return;
+            }
             bool ok = EditorUtility.DisplayDialog(
                 "确认重置默认材质与预制体",
                 "此操作会将以下文件覆盖恢复为出厂默认值（无法 Ctrl+Z 撤销）：\n\n" +
@@ -61,6 +71,11 @@ namespace VRCSnow.Editor
 
         public static void BuildAllCoreAssets(bool showDialog, bool resetToDefaults = false)
         {
+            if (Application.isPlaying)
+            {
+                Debug.LogWarning("[VRCSnow] BuildAllCoreAssets aborted: exit Play Mode before rebuilding project assets.");
+                return;
+            }
             _resetExistingToDefaults = resetToDefaults;
             _missingShaders.Clear();
 

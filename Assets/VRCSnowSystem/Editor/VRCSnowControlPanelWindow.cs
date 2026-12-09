@@ -621,12 +621,14 @@ namespace VRCSnow.Editor
         [MenuItem("Tools/VRCSnow/创建防雪空气墙", false, 13)]
         public static void CreateNoSnowBlockerMenu()
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 防雪空气墙", "请先退出运行模式（Play Mode）后再创建防雪空气墙。", "知道了"); return; }
             VRCSnowQuickSetupDrawer.CreateNoSnowZone(false);
         }
 
         [MenuItem("Tools/VRCSnow/创建屋顶落雪粉", false, 14)]
         public static void CreateRoofSnowShedMenu()
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 屋顶落雪粉", "请先退出运行模式（Play Mode）后再创建屋顶落雪粉。", "知道了"); return; }
             GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RoofSnowShedPrefabPath);
             GameObject go = (pf != null)
                 ? (GameObject)PrefabUtility.InstantiatePrefab(pf)

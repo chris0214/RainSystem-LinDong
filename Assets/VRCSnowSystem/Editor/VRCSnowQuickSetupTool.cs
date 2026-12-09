@@ -81,6 +81,7 @@ namespace VRCSnow.Editor
         private int _applyMode = 0; // 0 = Overlay, 1 = Convert PBR
         private bool _includeChildren = true;
         private bool _cloneOnConvert = true;
+        private bool _skipVerticalWalls = true;
         private SnowMaterialPreset _objPbrPreset = SnowMaterialPreset.GeneralSurface;
         private Material _overlayMaterial;
 
@@ -96,17 +97,35 @@ namespace VRCSnow.Editor
         private double _cacheNextScanTime;
         private int _cachedSelHash;
         private int _cachedManualMatId;
+        private bool _cachedIncludeChildren = true;
         private List<Material> _cachedTargetMats = new List<Material>();
         private int _cachedMissingTexCount;
         private bool _cachedHasCustomToon;
         private int _cachedReadOnlyCount;
+        private int _cachedRevertableMatCount;
         private List<MeshRenderer> _cachedSceneUsers = new List<MeshRenderer>();
+        private List<MeshRenderer> _cachedSelectedTargets = new List<MeshRenderer>();
+        private List<Renderer> _cachedSelectedRevertTargets = new List<Renderer>();
+        private List<GameObject> _cachedSelectedOverlays = new List<GameObject>();
+        private List<GameObject> _cachedSelectedRoofBlockers = new List<GameObject>();
+        private int _cachedExistingOverlays;
+        private int _cachedSkinnedCount;
+        private bool _cachedHasSelectedCustomToon;
+        private int _cachedRevertableObjCount;
         private List<Terrain> _cachedNonSnowTerrains = new List<Terrain>();
         private List<GameObject> _cachedBlockers = new List<GameObject>();
         private List<MeshRenderer> _cachedUnsealedGlass = new List<MeshRenderer>();
 
-        // Static per-Mesh horizontal-normal sample cache to avoid copying mesh.normals every frame
-        private static readonly Dictionary<int, Vector3[]> MeshSampledNormalsCache = new Dictionary<int, Vector3[]>();
+        private struct CachedMeshNormalsEntry
+        {
+            public int vertexCount;
+            public int subMeshCount;
+            public Vector3 boundsSize;
+            public Vector3[] normals;
+        }
+
+        // Static per-Mesh horizontal-normal sample cache (validated by mesh fingerprint + cleared on InvalidateCaches)
+        private static readonly Dictionary<int, CachedMeshNormalsEntry> MeshSampledNormalsCache = new Dictionary<int, CachedMeshNormalsEntry>();
 
         // Cached overhead roof lookup for DrawSelectedRoofDiagnostic (updated strictly during EventType.Layout)
         private int _roofDiagCachedSelId;
@@ -125,6 +144,7 @@ namespace VRCSnow.Editor
         {
             _cacheNextScanTime = 0d;
             _roofDiagNextScanTime = 0d;
+            MeshSampledNormalsCache.Clear();
         }
 
         private static int ComputeSelectionHash()
@@ -142,6 +162,31 @@ namespace VRCSnow.Editor
             return hash;
         }
 
+        private bool HasDestroyedCachedTargets()
+        {
+            for (int i = 0; i < _cachedSelectedTargets.Count; i++)
+            {
+                if (_cachedSelectedTargets[i] == null) return true;
+            }
+            for (int i = 0; i < _cachedSelectedRevertTargets.Count; i++)
+            {
+                if (_cachedSelectedRevertTargets[i] == null) return true;
+            }
+            for (int i = 0; i < _cachedSelectedOverlays.Count; i++)
+            {
+                if (_cachedSelectedOverlays[i] == null) return true;
+            }
+            for (int i = 0; i < _cachedSelectedRoofBlockers.Count; i++)
+            {
+                if (_cachedSelectedRoofBlockers[i] == null) return true;
+            }
+            for (int i = 0; i < _cachedUnsealedGlass.Count; i++)
+            {
+                if (_cachedUnsealedGlass[i] == null) return true;
+            }
+            return false;
+        }
+
         private void RefreshSceneCachesIfNeeded()
         {
             if (Event.current != null && Event.current.type != EventType.Layout) return;
@@ -149,14 +194,38 @@ namespace VRCSnow.Editor
             double now = EditorApplication.timeSinceStartup;
             int selHash = ComputeSelectionHash();
             int manualId = _manualDropMaterial != null ? _manualDropMaterial.GetInstanceID() : 0;
-            bool needRefresh = now >= _cacheNextScanTime || selHash != _cachedSelHash || manualId != _cachedManualMatId;
+            bool needRefresh = now >= _cacheNextScanTime
+                || selHash != _cachedSelHash
+                || manualId != _cachedManualMatId
+                || _includeChildren != _cachedIncludeChildren
+                || HasDestroyedCachedTargets();
             if (!needRefresh) return;
 
             _cacheNextScanTime = now + 0.6d;
             _cachedSelHash = selHash;
             _cachedManualMatId = manualId;
+            _cachedIncludeChildren = _includeChildren;
+
             _cachedTargetMats = CollectTargetMaterialsForSnow(_manualDropMaterial, out _cachedMissingTexCount, out _cachedHasCustomToon, out _cachedReadOnlyCount);
+            int revMatCount = 0;
+            for (int i = 0; i < _cachedTargetMats.Count; i++)
+            {
+                if (VRCSnowMaterialBackupStore.CanRevertMaterialShader(_cachedTargetMats[i])) revMatCount++;
+            }
+            _cachedRevertableMatCount = revMatCount;
+
             _cachedSceneUsers = FindSceneRenderersUsingMaterials(_cachedTargetMats);
+            _cachedSelectedTargets = CollectSelectedTargetMeshRenderers(_includeChildren, out _cachedExistingOverlays, out _cachedSkinnedCount, out _cachedHasSelectedCustomToon);
+            _cachedSelectedRevertTargets = CollectSelectedRevertableRenderers(_includeChildren);
+            int revObjCount = 0;
+            for (int i = 0; i < _cachedSelectedRevertTargets.Count; i++)
+            {
+                if (VRCSnowMaterialBackupStore.CanRevertRenderer(_cachedSelectedRevertTargets[i])) revObjCount++;
+            }
+            _cachedRevertableObjCount = revObjCount;
+            _cachedSelectedOverlays = CollectSelectedOverlays(_includeChildren);
+            _cachedSelectedRoofBlockers = CollectSelectedRoofBlockers(_includeChildren);
+
             _cachedNonSnowTerrains = FindNonSnowSceneTerrains();
             _cachedBlockers = FindSceneNoSnowBlockers();
             _cachedUnsealedGlass = FindUnsealedTransparentRoofs();
@@ -273,23 +342,26 @@ namespace VRCSnow.Editor
                 _cloneSelectedMaterials);
 
             EditorGUILayout.Space(4f);
-            using (new EditorGUI.DisabledScope(targetMats.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || targetMats.Count == 0))
             {
                 string presetTag = GetPresetLabel(_matPreset);
                 if (GUILayout.Button($"转为{presetTag} ({targetMats.Count})", GUILayout.Height(26f)))
                 {
                     int changed = ConvertMaterialAssetsToSnow(
                         targetMats, _matPreset, _cloneSelectedMaterials,
-                        out int repairedCount, out int clonedCount, out int replacedSceneRenderers);
+                        out int repairedCount, out int clonedCount, out int replacedSceneRenderers,
+                        out int missingAlbedoWarnCount);
 
-                    if (changed > 0 || repairedCount > 0)
+                    if (changed > 0 || repairedCount > 0 || clonedCount > 0)
                     {
                         List<string> parts = new List<string>();
                         if (changed > 0) parts.Add($"已转换 {changed} 个材质为{presetTag}");
                         if (repairedCount > 0) parts.Add($"补全 {repairedCount} 个材质雪效贴图");
                         if (clonedCount > 0) parts.Add($"克隆 {clonedCount} 份至 Converted");
                         if (replacedSceneRenderers > 0) parts.Add($"已替换场景 {replacedSceneRenderers} 个物体引用");
-                        SetFeedback(string.Join("，", parts) + "。", VRCSnowEditorUI.StatusKind.Ok);
+                        if (missingAlbedoWarnCount > 0) parts.Add($"{missingAlbedoWarnCount} 个自定义材质未识别到主贴图，如外观异常可点「还原原 Shader」");
+                        SetFeedback(string.Join("，", parts) + "。",
+                            missingAlbedoWarnCount > 0 ? VRCSnowEditorUI.StatusKind.Warning : VRCSnowEditorUI.StatusKind.Ok);
                     }
                     else
                     {
@@ -300,35 +372,68 @@ namespace VRCSnow.Editor
                 }
             }
 
-            if (sceneUsers.Count > 0 || missingTexCount > 0)
+            if (sceneUsers.Count > 0 || missingTexCount > 0 || _cachedRevertableMatCount > 0)
             {
                 EditorGUILayout.Space(2f);
                 EditorGUILayout.BeginHorizontal();
                 if (sceneUsers.Count > 0)
                 {
-                    if (GUILayout.Button(
-                        new GUIContent($"给场景物体叠雪 ({sceneUsers.Count})", "不改原材质，为场景中使用这些材质的物体添加透明积雪叠加层。"),
-                        EditorStyles.miniButton, GUILayout.Height(20f)))
+                    using (new EditorGUI.DisabledScope(Application.isPlaying))
                     {
-                        int applied = ApplyOverlayToTargets(sceneUsers, _overlayMaterial);
-                        if (applied > 0)
+                        if (GUILayout.Button(
+                            new GUIContent($"给场景物体叠雪 ({sceneUsers.Count})", "不改原材质，为场景中使用这些材质的物体添加透明积雪叠加层。"),
+                            EditorStyles.miniButton, GUILayout.Height(20f)))
                         {
-                            SetFeedback($"已为 {applied} 个物体叠加积雪层（保留原 Shader）。", VRCSnowEditorUI.StatusKind.Ok);
+                            int applied = ApplyOverlayToTargets(sceneUsers, _overlayMaterial);
+                            if (applied > 0)
+                            {
+                                SetFeedback($"已为 {applied} 个物体叠加积雪层（保留原 Shader）。", VRCSnowEditorUI.StatusKind.Ok);
+                            }
+                            InvalidateCaches();
+                            GUIUtility.ExitGUI();
                         }
-                        InvalidateCaches();
-                        GUIUtility.ExitGUI();
                     }
                 }
                 if (missingTexCount > 0)
                 {
-                    if (GUILayout.Button(
-                        new GUIContent($"补全雪效贴图 ({missingTexCount})", "自动填齐 4 张公用雪效贴图。"),
-                        EditorStyles.miniButton, GUILayout.Width(104f), GUILayout.Height(20f)))
+                    using (new EditorGUI.DisabledScope(Application.isPlaying))
                     {
-                        int fixedCount = RepairMissingSnowTextures(targetMats);
-                        SetFeedback($"已为 {fixedCount} 个材质补全缺失的雪效贴图。", VRCSnowEditorUI.StatusKind.Ok);
-                        InvalidateCaches();
-                        GUIUtility.ExitGUI();
+                        if (GUILayout.Button(
+                            new GUIContent($"补全雪效贴图 ({missingTexCount})", "自动填齐 4 张公用雪效贴图。"),
+                            EditorStyles.miniButton, GUILayout.Height(20f)))
+                        {
+                            int fixedCount = RepairMissingSnowTextures(targetMats);
+                            SetFeedback($"已为 {fixedCount} 个材质补全缺失的雪效贴图。", VRCSnowEditorUI.StatusKind.Ok);
+                            InvalidateCaches();
+                            GUIUtility.ExitGUI();
+                        }
+                    }
+                }
+                if (_cachedRevertableMatCount > 0)
+                {
+                    using (new EditorGUI.DisabledScope(Application.isPlaying))
+                    {
+                        if (GUILayout.Button(
+                            new GUIContent($"还原原 Shader ({_cachedRevertableMatCount})", "将原地改过的材质恢复为转换前的原 Shader（重启 Unity 后仍有效）。"),
+                            EditorStyles.miniButton, GUILayout.Height(20f)))
+                        {
+                            int reverted = VRCSnowMaterialBackupStore.RevertMaterialAssetsShader(targetMats, out int missingSh);
+                            if (reverted > 0)
+                            {
+                                string extra = missingSh > 0 ? $"，{missingSh} 个原 Shader 已不在工程中" : "";
+                                SetFeedback($"已还原 {reverted} 个材质的原 Shader{extra}。", missingSh > 0 ? VRCSnowEditorUI.StatusKind.Warning : VRCSnowEditorUI.StatusKind.Ok);
+                            }
+                            else if (missingSh > 0)
+                            {
+                                SetFeedback($"无法还原：{missingSh} 个材质的原 Shader 已不在当前工程中。", VRCSnowEditorUI.StatusKind.Warning);
+                            }
+                            else
+                            {
+                                SetFeedback("所选材质没有可还原的原地修改记录。", VRCSnowEditorUI.StatusKind.Warning);
+                            }
+                            InvalidateCaches();
+                            GUIUtility.ExitGUI();
+                        }
                     }
                 }
                 EditorGUILayout.EndHorizontal();
@@ -355,6 +460,7 @@ namespace VRCSnow.Editor
             if (nextIncludeChildren != _includeChildren)
             {
                 _includeChildren = nextIncludeChildren;
+                InvalidateCaches();
                 GUIUtility.ExitGUI();
             }
 
@@ -366,7 +472,10 @@ namespace VRCSnow.Editor
                 EditorGUILayout.Space(4f);
             }
 
-            List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(_includeChildren, out int existingOverlays, out int skinnedCount, out bool hasCustomToon);
+            List<MeshRenderer> targets = _cachedSelectedTargets;
+            int existingOverlays = _cachedExistingOverlays;
+            int skinnedCount = _cachedSkinnedCount;
+            bool hasCustomToon = _cachedHasSelectedCustomToon;
 
             string selSummary;
             if (targets.Count > 0)
@@ -445,21 +554,24 @@ namespace VRCSnow.Editor
             EditorGUILayout.Space(3f);
             EditorGUILayout.BeginHorizontal();
             string scopeTag = selectedTerrains.Count > 0 ? $"选中地形 ({actionTargets.Count})" : $"未配置地形 ({actionTargets.Count})";
-            if (GUILayout.Button(
-                new GUIContent($"开启地形积雪 · {scopeTag}", "绑定 M_VRCSnow_SnowTerrain、补全 4 张雪效贴图并关闭 Draw Instanced，不破坏已刷图层。"),
-                GUILayout.Height(24f)))
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                int applied = ApplySnowToTerrains(actionTargets);
-                if (applied > 0)
+                if (GUILayout.Button(
+                    new GUIContent($"开启地形积雪 · {scopeTag}", "绑定 M_VRCSnow_SnowTerrain、补全 4 张雪效贴图并关闭 Draw Instanced，不破坏已刷图层。"),
+                    GUILayout.Height(24f)))
                 {
-                    SetFeedback($"已为 {applied} 个地形开启积雪与脚印。", VRCSnowEditorUI.StatusKind.Ok);
+                    int applied = ApplySnowToTerrains(actionTargets);
+                    if (applied > 0)
+                    {
+                        SetFeedback($"已为 {applied} 个地形开启积雪与脚印。", VRCSnowEditorUI.StatusKind.Ok);
+                    }
+                    else
+                    {
+                        SetFeedback("未找到 VRCSnow/Terrain/LitSnowTerrain Shader，请检查插件完整导入。", VRCSnowEditorUI.StatusKind.Error);
+                    }
+                    InvalidateCaches();
+                    GUIUtility.ExitGUI();
                 }
-                else
-                {
-                    SetFeedback("未找到 VRCSnow/Terrain/LitSnowTerrain Shader，请检查插件完整导入。", VRCSnowEditorUI.StatusKind.Error);
-                }
-                InvalidateCaches();
-                GUIUtility.ExitGUI();
             }
 
             if (snowCount > 0)
@@ -485,14 +597,17 @@ namespace VRCSnow.Editor
                         GUIUtility.ExitGUI();
                     }
                 }
-                if (GUILayout.Button(
-                    new GUIContent("恢复默认", "清除地形自定义材质，恢复默认地形。"),
-                    EditorStyles.miniButtonRight, GUILayout.Width(60f), GUILayout.Height(24f)))
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    int restored = RestoreDefaultTerrainMaterial(actionTargets);
-                    SetFeedback($"已将 {restored} 个地形恢复为默认地形材质。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button(
+                        new GUIContent("恢复默认", "清除地形自定义材质，恢复默认地形。"),
+                        EditorStyles.miniButtonRight, GUILayout.Width(60f), GUILayout.Height(24f)))
+                    {
+                        int restored = RestoreDefaultTerrainMaterial(actionTargets);
+                        SetFeedback($"已将 {restored} 个地形恢复为默认地形材质。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
             }
             EditorGUILayout.EndHorizontal();
@@ -510,21 +625,24 @@ namespace VRCSnow.Editor
             _overlayMaterial = (Material)EditorGUILayout.ObjectField(
                 new GUIContent("叠加层材质", "默认使用 M_VRCSnow_SnowOverlay；如需单独调厚可点右侧复制。"),
                 _overlayMaterial, typeof(Material), false);
-            if (GUILayout.Button(new GUIContent("复制独立材质", "在 Materials/CustomOverlays/ 下新建一份独立叠加材质。"), EditorStyles.miniButton, GUILayout.Width(86f)))
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                Material dup = DuplicateOverlayMaterial(_overlayMaterial);
-                if (dup != null)
+                if (GUILayout.Button(new GUIContent("复制独立材质", "在 Materials/CustomOverlays/ 下新建一份独立叠加材质。"), EditorStyles.miniButton, GUILayout.Width(86f)))
                 {
-                    _overlayMaterial = dup;
-                    EditorGUIUtility.PingObject(dup);
-                    SetFeedback($"已新建叠加材质：{dup.name}", VRCSnowEditorUI.StatusKind.Ok);
-                    GUIUtility.ExitGUI();
+                    Material dup = DuplicateOverlayMaterial(_overlayMaterial);
+                    if (dup != null)
+                    {
+                        _overlayMaterial = dup;
+                        EditorGUIUtility.PingObject(dup);
+                        SetFeedback($"已新建叠加材质：{dup.name}", VRCSnowEditorUI.StatusKind.Ok);
+                        GUIUtility.ExitGUI();
+                    }
                 }
             }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(4f);
-            using (new EditorGUI.DisabledScope(targets.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || targets.Count == 0))
             {
                 if (GUILayout.Button($"叠加积雪层 ({targets.Count})", GUILayout.Height(26f)))
                 {
@@ -542,7 +660,7 @@ namespace VRCSnow.Editor
                 }
             }
 
-            List<GameObject> removableOverlays = CollectSelectedOverlays(_includeChildren);
+            List<GameObject> removableOverlays = _cachedSelectedOverlays;
             EditorGUILayout.Space(2f);
             EditorGUILayout.BeginHorizontal();
             using (new EditorGUI.DisabledScope(removableOverlays.Count == 0))
@@ -553,6 +671,9 @@ namespace VRCSnow.Editor
                     InvalidateCaches();
                     GUIUtility.ExitGUI();
                 }
+            }
+            using (new EditorGUI.DisabledScope(Application.isPlaying || removableOverlays.Count == 0))
+            {
                 if (GUILayout.Button($"移除叠加层 ({removableOverlays.Count})", EditorStyles.miniButtonRight, GUILayout.Height(20f)))
                 {
                     int removed = RemoveGeneratedChildren(removableOverlays, "Remove VRCSnow Overlay");
@@ -562,12 +683,50 @@ namespace VRCSnow.Editor
                 }
             }
             EditorGUILayout.EndHorizontal();
+
+            if (_cachedRevertableObjCount > 0)
+            {
+                EditorGUILayout.Space(2f);
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
+                {
+                    if (GUILayout.Button(
+                        new GUIContent($"还原原材质 ({_cachedRevertableObjCount})", "将之前转为积雪 PBR 的物体一键恢复原材质（重启 Unity 后仍有效，支持旧版预制体）。"),
+                        EditorStyles.miniButton, GUILayout.Height(20f)))
+                    {
+                        RunRevertSelectedObjectsFeedback(_cachedSelectedRevertTargets);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+        }
+
+        private void RunRevertSelectedObjectsFeedback(IReadOnlyList<Renderer> targets)
+        {
+            int restored = VRCSnowMaterialBackupStore.RevertRenderersToOriginalMaterials(
+                targets, out int prefabCount, out int inPlaceCount, out int missingCount);
+            if (restored > 0)
+            {
+                List<string> notes = new List<string> { $"已还原 {restored} 个物体的原材质" };
+                if (prefabCount > 0) notes.Add($"其中 {prefabCount} 个通过预制体默认材质恢复");
+                if (inPlaceCount > 0) notes.Add($"还原 {inPlaceCount} 个原地材质 Shader");
+                if (missingCount > 0) notes.Add($"{missingCount} 个部分原材质已丢失");
+                SetFeedback(string.Join("，", notes) + "。", missingCount > 0 ? VRCSnowEditorUI.StatusKind.Warning : VRCSnowEditorUI.StatusKind.Ok);
+            }
+            else if (missingCount > 0)
+            {
+                SetFeedback($"未能还原：{missingCount} 个物体的原材质或原 Shader 已不在工程中。", VRCSnowEditorUI.StatusKind.Warning);
+            }
+            else
+            {
+                SetFeedback("所选物体没有可还原的积雪材质记录。", VRCSnowEditorUI.StatusKind.Warning);
+            }
         }
 
         private void DrawConvertPbrModePanel(List<MeshRenderer> targets, bool hasCustomToon)
         {
             EditorGUILayout.LabelField(
-                "将 Standard / PBR 材质转为积雪 Shader 并保留原贴图（自动跳过玻璃/水体，镂空树叶自动转树叶雪）。",
+                "将 Standard / PBR 材质转为积雪 Shader 并保留原贴图（自动跳过玻璃与水体）；整栋第三方建筑建议改用「叠加积雪层」。",
                 VRCSnowEditorUI.WordWrapMiniStyle);
 
             if (hasCustomToon)
@@ -583,38 +742,77 @@ namespace VRCSnow.Editor
             EditorGUILayout.PrefixLabel(new GUIContent("转换预设", "按部位设置积雪覆盖与脚印强度。"));
             int pIdx = Mathf.Clamp((int)_objPbrPreset, 0, ObjectPbrPresetItems.Length - 1);
             int nextP = VRCSnowEditorUI.DrawSegmentedButtons(pIdx, ObjectPbrPresetItems, 20f);
-            if (nextP >= 0) _objPbrPreset = (SnowMaterialPreset)nextP;
+            if (nextP >= 0 && nextP != pIdx)
+            {
+                _objPbrPreset = (SnowMaterialPreset)nextP;
+                GUIUtility.ExitGUI();
+            }
             EditorGUILayout.EndHorizontal();
+
+            bool isWallPreset = _objPbrPreset == SnowMaterialPreset.WallMinimalSnow;
+            using (new EditorGUI.DisabledScope(isWallPreset))
+            {
+                bool displayedSkip = !isWallPreset && _skipVerticalWalls;
+                bool nextSkip = EditorGUILayout.Toggle(
+                    new GUIContent("跳过纯竖直墙面", "自动跳过外墙、窗框与立柱，防止整栋建筑换材质时墙壁变白；若专门给墙面轻挂雪请选「墙面」预设或取消勾选。"),
+                    displayedSkip);
+                if (!isWallPreset) _skipVerticalWalls = nextSkip;
+            }
+            if (isWallPreset)
+            {
+                EditorGUILayout.LabelField("已选「墙面」预设，本次会包含墙面网格。", VRCSnowEditorUI.WordWrapMiniStyle);
+            }
 
             _cloneOnConvert = EditorGUILayout.Toggle(
                 new GUIContent("克隆新材质", "在 Materials/Converted/ 生成新材质球，不修改原资产。"),
                 _cloneOnConvert);
 
             EditorGUILayout.Space(4f);
-            using (new EditorGUI.DisabledScope(targets.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || targets.Count == 0))
             {
                 if (GUILayout.Button($"转为积雪 PBR ({targets.Count})", GUILayout.Height(26f)))
                 {
+                    bool effectiveSkipWalls = _skipVerticalWalls && !isWallPreset;
                     int matCount = ConvertTargetsToLitSnowSurface(
-                        targets, _objPbrPreset, _cloneOnConvert,
-                        out int skippedAlreadySnow, out int skippedTransparent, out int foliageConverted);
+                        targets, _objPbrPreset, _cloneOnConvert, effectiveSkipWalls,
+                        out int skippedAlreadySnow, out int skippedTransparent, out int foliageConverted,
+                        out int skippedVerticalWalls, out int missingAlbedoWarnCount);
                     if (matCount > 0)
                     {
-                        List<string> notes = new List<string>();
-                        notes.Add($"已转换 {matCount} 个材质");
-                        if (foliageConverted > 0) notes.Add($"含 {foliageConverted} 个镂空树叶材质");
-                        if (skippedTransparent > 0) notes.Add($"自动跳过 {skippedTransparent} 个透明/水体材质");
+                        List<string> notes = new List<string> { $"已转换 {matCount} 个材质" };
+                        if (foliageConverted > 0) notes.Add($"含 {foliageConverted} 个树叶材质");
+                        if (skippedVerticalWalls > 0) notes.Add($"自动跳过 {skippedVerticalWalls} 个纯竖直墙面");
+                        if (skippedTransparent > 0) notes.Add($"跳过 {skippedTransparent} 个透明/水体材质");
                         if (skippedAlreadySnow > 0) notes.Add($"跳过 {skippedAlreadySnow} 个已有雪材质");
-                        SetFeedback(string.Join("，", notes) + "。", VRCSnowEditorUI.StatusKind.Ok);
+                        if (missingAlbedoWarnCount > 0) notes.Add($"{missingAlbedoWarnCount} 个自定义材质未识别到主贴图，如外观异常可点下方「还原原材质」");
+                        SetFeedback(string.Join("，", notes) + "。",
+                            missingAlbedoWarnCount > 0 ? VRCSnowEditorUI.StatusKind.Warning : VRCSnowEditorUI.StatusKind.Ok);
                     }
-                    else if (skippedAlreadySnow > 0 || skippedTransparent > 0)
+                    else if (skippedVerticalWalls > 0 || skippedAlreadySnow > 0 || skippedTransparent > 0)
                     {
-                        SetFeedback($"无可转换材质（已有雪材质 {skippedAlreadySnow} 个，跳过透明/水体 {skippedTransparent} 个）。", VRCSnowEditorUI.StatusKind.Warning);
+                        List<string> skipNotes = new List<string>();
+                        if (skippedVerticalWalls > 0) skipNotes.Add($"跳过竖直墙面 {skippedVerticalWalls} 个");
+                        if (skippedAlreadySnow > 0) skipNotes.Add($"已有雪材质 {skippedAlreadySnow} 个");
+                        if (skippedTransparent > 0) skipNotes.Add($"透明/水体 {skippedTransparent} 个");
+                        SetFeedback($"无可转换材质（{string.Join("，", skipNotes)}）。", VRCSnowEditorUI.StatusKind.Warning);
                     }
                     else
                     {
                         SetFeedback("未找到可转换的材质，或缺少 VRCSnow/Surface/LitSnowSurface Shader。", VRCSnowEditorUI.StatusKind.Error);
                     }
+                    InvalidateCaches();
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            EditorGUILayout.Space(2f);
+            using (new EditorGUI.DisabledScope(Application.isPlaying || _cachedRevertableObjCount == 0))
+            {
+                if (GUILayout.Button(
+                    new GUIContent($"还原原材质 ({_cachedRevertableObjCount})", "将选中物体恢复为转换前的原材质（重启 Unity 后仍有效，也支持旧版预制体一键恢复）。"),
+                    EditorStyles.miniButton, GUILayout.Height(22f)))
+                {
+                    RunRevertSelectedObjectsFeedback(_cachedSelectedRevertTargets);
                     InvalidateCaches();
                     GUIUtility.ExitGUI();
                 }
@@ -674,28 +872,31 @@ namespace VRCSnow.Editor
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(3f);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button(new GUIContent("添加方形防雪墙", "已选物体时自动按尺寸包裹。"), GUILayout.Height(25f)))
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                GameObject created = CreateNoSnowZone(false);
-                if (created != null)
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button(new GUIContent("添加方形防雪墙", "已选物体时自动按尺寸包裹。"), GUILayout.Height(25f)))
                 {
-                    SetFeedback($"已创建方形防雪空气墙「{created.name}」。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    GameObject created = CreateNoSnowZone(false);
+                    if (created != null)
+                    {
+                        SetFeedback($"已创建方形防雪空气墙「{created.name}」。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
-            }
-            if (GUILayout.Button(new GUIContent("添加圆柱防雪区", "适合圆形凉亭或穹顶。"), GUILayout.Width(108f), GUILayout.Height(25f)))
-            {
-                GameObject created = CreateNoSnowZone(true);
-                if (created != null)
+                if (GUILayout.Button(new GUIContent("添加圆柱防雪区", "适合圆形凉亭或穹顶。"), GUILayout.Width(108f), GUILayout.Height(25f)))
                 {
-                    SetFeedback($"已创建圆柱防雪区「{created.name}」。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    GameObject created = CreateNoSnowZone(true);
+                    if (created != null)
+                    {
+                        SetFeedback($"已创建圆柱防雪区「{created.name}」。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
+                EditorGUILayout.EndHorizontal();
             }
-            EditorGUILayout.EndHorizontal();
 
             // 3B. Transparent Glass Roof / Skylight 1:1 Exact-Mesh Blocker
             VRCSnowEditorUI.DrawDivider(5f);
@@ -707,34 +908,41 @@ namespace VRCSnow.Editor
             List<MeshRenderer> unsealedGlass = _cachedUnsealedGlass;
             if (unsealedGlass.Count > 0)
             {
+                string firstGlassName = unsealedGlass[0] != null ? unsealedGlass[0].gameObject.name : "(已删除)";
                 EditorGUILayout.Space(2f);
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField(
-                    $"发现 {unsealedGlass.Count} 个未封顶透明屋顶（如 {unsealedGlass[0].gameObject.name}）",
+                    $"发现 {unsealedGlass.Count} 个未封顶透明屋顶（如 {firstGlassName}）",
                     VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
                 if (GUILayout.Button("选中", EditorStyles.miniButtonLeft, GUILayout.Width(42f)))
                 {
-                    GameObject[] gos = new GameObject[unsealedGlass.Count];
-                    for (int k = 0; k < unsealedGlass.Count; k++) gos[k] = unsealedGlass[k].gameObject;
-                    Selection.objects = gos;
+                    List<UnityEngine.Object> gos = new List<UnityEngine.Object>(unsealedGlass.Count);
+                    for (int k = 0; k < unsealedGlass.Count; k++)
+                    {
+                        if (unsealedGlass[k] != null) gos.Add(unsealedGlass[k].gameObject);
+                    }
+                    if (gos.Count > 0) Selection.objects = gos.ToArray();
                     InvalidateCaches();
                     GUIUtility.ExitGUI();
                 }
-                if (GUILayout.Button("全部封顶", EditorStyles.miniButtonRight, GUILayout.Width(64f)))
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    int sealedCount = ApplyGlassRoofBlockerToTargets(unsealedGlass);
-                    SetFeedback($"已为 {sealedCount} 个透明屋顶生成防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button("全部封顶", EditorStyles.miniButtonRight, GUILayout.Width(64f)))
+                    {
+                        int sealedCount = ApplyGlassRoofBlockerToTargets(unsealedGlass);
+                        SetFeedback($"已为 {sealedCount} 个透明屋顶生成防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
                 EditorGUILayout.EndHorizontal();
             }
 
-            List<MeshRenderer> selTargets = CollectSelectedTargetMeshRenderers(_includeChildren, out _, out _, out _);
-            List<GameObject> selRoofBlockers = CollectSelectedRoofBlockers(_includeChildren);
+            List<MeshRenderer> selTargets = _cachedSelectedTargets;
+            List<GameObject> selRoofBlockers = _cachedSelectedRoofBlockers;
             EditorGUILayout.Space(3f);
             EditorGUILayout.BeginHorizontal();
-            using (new EditorGUI.DisabledScope(selTargets.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || selTargets.Count == 0))
             {
                 if (GUILayout.Button(
                     new GUIContent($"贴合选中屋顶封顶 ({selTargets.Count})", "按原网格生成 1:1 隐形防雪层。"),
@@ -746,7 +954,7 @@ namespace VRCSnow.Editor
                     GUIUtility.ExitGUI();
                 }
             }
-            using (new EditorGUI.DisabledScope(selRoofBlockers.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || selRoofBlockers.Count == 0))
             {
                 if (GUILayout.Button(
                     new GUIContent($"移除 ({selRoofBlockers.Count})", "移除选中物体下的防雪封顶。"),
@@ -769,7 +977,7 @@ namespace VRCSnow.Editor
                 VRCSnowEditorUI.WordWrapMiniStyle);
 
             EditorGUILayout.Space(3f);
-            using (new EditorGUI.DisabledScope(selTargets.Count == 0))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || selTargets.Count == 0))
             {
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button(new GUIContent($"禁止积雪 ({selTargets.Count})", "清除所选物体积雪（共用材质时自动克隆隔离）。"), EditorStyles.miniButtonLeft, GUILayout.Height(22f)))
@@ -804,14 +1012,17 @@ namespace VRCSnow.Editor
                 VRCSnowEditorUI.WordWrapMiniStyle);
 
             EditorGUILayout.Space(3f);
-            if (GUILayout.Button("新建融雪盒并绑定", GUILayout.Height(23f)))
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                GameObject zoneGO = CreateAndBindMaskZone(ctrl);
-                if (zoneGO != null)
+                if (GUILayout.Button("新建融雪盒并绑定", GUILayout.Height(23f)))
                 {
-                    SetFeedback($"已新建融雪盒「{zoneGO.name}」，可在 Inspector 调整尺寸与边缘羽化。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    GameObject zoneGO = CreateAndBindMaskZone(ctrl);
+                    if (zoneGO != null)
+                    {
+                        SetFeedback($"已新建融雪盒「{zoneGO.name}」，可在 Inspector 调整尺寸与边缘羽化。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
             }
 
@@ -834,12 +1045,15 @@ namespace VRCSnow.Editor
                         InvalidateCaches();
                         GUIUtility.ExitGUI();
                     }
-                    if (GUILayout.Button("解绑", EditorStyles.miniButtonRight, GUILayout.Width(42f)))
+                    using (new EditorGUI.DisabledScope(Application.isPlaying))
                     {
-                        UnbindMaskZoneSlot(ctrl, i);
-                        SetFeedback($"已解绑融雪盒槽位 {i}。", VRCSnowEditorUI.StatusKind.Ok);
-                        InvalidateCaches();
-                        GUIUtility.ExitGUI();
+                        if (GUILayout.Button("解绑", EditorStyles.miniButtonRight, GUILayout.Width(42f)))
+                        {
+                            UnbindMaskZoneSlot(ctrl, i);
+                            SetFeedback($"已解绑融雪盒槽位 {i}。", VRCSnowEditorUI.StatusKind.Ok);
+                            InvalidateCaches();
+                            GUIUtility.ExitGUI();
+                        }
                     }
                     EditorGUILayout.EndHorizontal();
                 }
@@ -889,6 +1103,7 @@ namespace VRCSnow.Editor
         public static void MenuCreateNoSnowBox(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 防雪空气墙", "请先退出运行模式（Play Mode）后再创建防雪墙。", "知道了"); return; }
             CreateNoSnowZone(false);
         }
 
@@ -896,6 +1111,7 @@ namespace VRCSnow.Editor
         public static void MenuCreateNoSnowCylinder(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 防雪区", "请先退出运行模式（Play Mode）后再创建防雪区。", "知道了"); return; }
             CreateNoSnowZone(true);
         }
 
@@ -903,6 +1119,7 @@ namespace VRCSnow.Editor
         public static void MenuApplyOverlayToSelection(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 叠加积雪层", "请先退出运行模式（Play Mode）后再操作。", "知道了"); return; }
             List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(true, out _, out _, out _);
             if (targets.Count == 0)
             {
@@ -918,6 +1135,11 @@ namespace VRCSnow.Editor
         public static void MenuConvertObjectsToSnowPbr(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 转为积雪 PBR", "请先退出运行模式（Play Mode）后再转换材质。", "知道了");
+                return;
+            }
             List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(true, out _, out _, out _);
             List<Terrain> terrains = CollectSelectedTerrains(true);
             if (targets.Count == 0 && terrains.Count == 0)
@@ -925,15 +1147,19 @@ namespace VRCSnow.Editor
                 EditorUtility.DisplayDialog("VRCSnow 转为积雪 PBR", "请先在 Hierarchy 或 Scene 中选中包含 MeshRenderer 或 Terrain 的物体。", "知道了");
                 return;
             }
-            int matCount = ConvertTargetsToLitSnowSurface(targets, SnowMaterialPreset.GeneralSurface, true, out int skipped, out int skippedTrans, out int foliageCount);
+            int matCount = ConvertTargetsToLitSnowSurface(
+                targets, SnowMaterialPreset.GeneralSurface, true, true,
+                out int skipped, out int skippedTrans, out int foliageCount,
+                out int skippedWalls, out int missingAlbedo);
             int terCount = ApplySnowToTerrains(terrains);
-            Debug.Log($"[VRCSnow] Converted {matCount} material(s) (foliage={foliageCount}, skippedSnow={skipped}, skippedTransparent={skippedTrans}) and {terCount} terrain(s) to VRCSnow.");
+            Debug.Log($"[VRCSnow] Converted {matCount} material(s) (foliage={foliageCount}, skippedWalls={skippedWalls}, skippedSnow={skipped}, skippedTransparent={skippedTrans}, missingAlbedoWarn={missingAlbedo}) and {terCount} terrain(s) to VRCSnow.");
         }
 
         [MenuItem("GameObject/VRCSnow/透明屋顶封顶", false, 14)]
         public static void MenuSealGlassRoofSelection(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 透明屋顶封顶", "请先退出运行模式（Play Mode）后再封顶。", "知道了"); return; }
             List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(true, out _, out _, out _);
             if (targets.Count == 0)
             {
@@ -948,6 +1174,7 @@ namespace VRCSnow.Editor
         public static void MenuBlockSnowOnSelection(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 禁止积雪", "请先退出运行模式（Play Mode）后再设置积雪开关。", "知道了"); return; }
             List<MeshRenderer> targets = CollectSelectedTargetMeshRenderers(true, out _, out _, out _);
             if (targets.Count == 0)
             {
@@ -962,6 +1189,7 @@ namespace VRCSnow.Editor
         public static void MenuApplySnowTerrainSelection(MenuCommand menuCommand)
         {
             if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 地形积雪", "请先退出运行模式（Play Mode）后再配置地形积雪。", "知道了"); return; }
             List<Terrain> terrains = CollectSelectedTerrains(true);
             if (terrains.Count == 0) terrains = FindNonSnowSceneTerrains();
             if (terrains.Count == 0)
@@ -973,9 +1201,38 @@ namespace VRCSnow.Editor
             Debug.Log($"[VRCSnow] Enabled LitSnowTerrain on {applied} Terrain(s) while preserving all painted TerrainLayers.");
         }
 
+        [MenuItem("GameObject/VRCSnow/还原原材质", false, 17)]
+        public static void MenuRevertObjectsToOriginalMaterials(MenuCommand menuCommand)
+        {
+            if (IsDuplicateMultiSelectInvocation(menuCommand)) return;
+            if (Application.isPlaying)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 还原原材质", "请先退出运行模式（Play Mode）后再还原材质。", "知道了");
+                return;
+            }
+            List<Renderer> targets = CollectSelectedRevertableRenderers(true);
+            if (targets.Count == 0)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 还原原材质", "请先在 Hierarchy 或 Scene 中选中需要还原的物体或建筑父节点。", "知道了");
+                return;
+            }
+            int restored = VRCSnowMaterialBackupStore.RevertRenderersToOriginalMaterials(
+                targets, out int prefabCount, out int inPlaceCount, out int missingCount);
+            if (restored == 0)
+            {
+                string msg = missingCount > 0
+                    ? $"未能还原：{missingCount} 个物体的原材质或原 Shader 已不在当前工程中。"
+                    : "所选物体没有可还原的积雪材质记录（如为非预制体的旧版场景，请在原材质目录中手动拖回原材质）。";
+                EditorUtility.DisplayDialog("VRCSnow 还原原材质", msg, "知道了");
+                return;
+            }
+            Debug.Log($"[VRCSnow] Reverted {restored} renderer(s) to original materials (prefabFallback={prefabCount}, inPlaceShader={inPlaceCount}, missingOrigin={missingCount}).");
+        }
+
         [MenuItem("CONTEXT/Terrain/VRCSnow: 开启地形积雪", false, 300)]
         public static void MenuContextTerrainSnow(MenuCommand cmd)
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 地形积雪", "请先退出运行模式（Play Mode）后再配置地形积雪。", "知道了"); return; }
             Terrain t = cmd.context as Terrain;
             if (t == null) return;
             int applied = ApplySnowToTerrains(new List<Terrain> { t });
@@ -999,7 +1256,7 @@ namespace VRCSnow.Editor
         [MenuItem("Assets/VRCSnow/转为积雪材质 (原地)", true, 2000)]
         private static bool ValidateAssetsHasMaterials()
         {
-            return CollectTargetMaterialsForSnow(null, out _, out _, out _).Count > 0;
+            return !Application.isPlaying && CollectTargetMaterialsForSnow(null, out _, out _, out _).Count > 0;
         }
 
         [MenuItem("Assets/VRCSnow/克隆为积雪材质", false, 2001)]
@@ -1055,32 +1312,57 @@ namespace VRCSnow.Editor
         [MenuItem("Assets/VRCSnow/补全雪效贴图", true, 2004)]
         private static bool ValidateAssetsRepairSnowTextures()
         {
+            if (Application.isPlaying) return false;
             CollectTargetMaterialsForSnow(null, out int missingTex, out _, out _);
             return missingTex > 0;
+        }
+
+        [MenuItem("Assets/VRCSnow/还原原 Shader", false, 2005)]
+        public static void MenuAssetsRevertMaterialShader()
+        {
+            if (Application.isPlaying) return;
+            List<Material> mats = CollectTargetMaterialsForSnow(null, out _, out _, out _);
+            int reverted = VRCSnowMaterialBackupStore.RevertMaterialAssetsShader(mats, out int missingSh);
+            Debug.Log($"[VRCSnow] Reverted {reverted} material shader(s) to original (missingShader={missingSh}).");
+        }
+
+        [MenuItem("Assets/VRCSnow/还原原 Shader", true, 2005)]
+        private static bool ValidateAssetsRevertMaterialShader()
+        {
+            if (Application.isPlaying) return false;
+            List<Material> mats = CollectTargetMaterialsForSnow(null, out _, out _, out _);
+            for (int i = 0; i < mats.Count; i++)
+            {
+                if (VRCSnowMaterialBackupStore.CanRevertMaterialShader(mats[i])) return true;
+            }
+            return false;
         }
 
         // --- Inspector Material Header Context Menus ---
         [MenuItem("CONTEXT/Material/VRCSnow: 转为积雪材质", false, 300)]
         public static void MenuContextMaterialConvertSnow(MenuCommand cmd)
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 材质转换", "请先退出运行模式（Play Mode）后再转换材质。", "知道了"); return; }
             Material mat = cmd.context as Material;
             if (mat == null || IsSystemNonSurfaceVRCSnowMaterial(mat)) return;
-            int changed = ConvertMaterialAssetsToSnow(new List<Material> { mat }, SnowMaterialPreset.GeneralSurface, false, out int repaired, out int cloned, out int replaced);
+            int changed = ConvertMaterialAssetsToSnow(new List<Material> { mat }, SnowMaterialPreset.GeneralSurface, false, out int repaired, out int cloned, out int replaced, out _);
             Debug.Log($"[VRCSnow] Inspector Material snow done on '{mat.name}': upgraded={changed}, repaired={repaired}, autoCloned={cloned}, sceneSwapped={replaced}.");
         }
 
         [MenuItem("CONTEXT/Material/VRCSnow: 转为积雪树叶", false, 301)]
         public static void MenuContextMaterialConvertFoliage(MenuCommand cmd)
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 材质转换", "请先退出运行模式（Play Mode）后再转换材质。", "知道了"); return; }
             Material mat = cmd.context as Material;
             if (mat == null || IsSystemNonSurfaceVRCSnowMaterial(mat)) return;
-            int changed = ConvertMaterialAssetsToSnow(new List<Material> { mat }, SnowMaterialPreset.FoliageCutout, false, out int repaired, out int cloned, out int replaced);
+            int changed = ConvertMaterialAssetsToSnow(new List<Material> { mat }, SnowMaterialPreset.FoliageCutout, false, out int repaired, out int cloned, out int replaced, out _);
             Debug.Log($"[VRCSnow] Inspector Material foliage done on '{mat.name}': upgraded={changed}, repaired={repaired}, autoCloned={cloned}, sceneSwapped={replaced}.");
         }
 
         [MenuItem("CONTEXT/Material/VRCSnow: 补全雪效贴图", false, 302)]
         public static void MenuContextMaterialRepairTextures(MenuCommand cmd)
         {
+            if (Application.isPlaying) { EditorUtility.DisplayDialog("VRCSnow 补全贴图", "请先退出运行模式（Play Mode）后再补全贴图。", "知道了"); return; }
             Material mat = cmd.context as Material;
             if (mat == null) return;
             int fixedCount = RepairMissingSnowTextures(new List<Material> { mat });
@@ -1178,6 +1460,11 @@ namespace VRCSnow.Editor
         /// </summary>
         public static bool AutoRepairWeatherRigOcclusion(VRCSnowWeatherController ctrl)
         {
+            if (Application.isPlaying)
+            {
+                Debug.LogWarning("[VRCSnow] 请先退出运行模式后再一键修复防雪深度相机与深度贴图。");
+                return false;
+            }
             if (ctrl == null) return false;
 
             Undo.IncrementCurrentGroup();
@@ -1317,6 +1604,7 @@ namespace VRCSnow.Editor
 
         public static GameObject CreateNoSnowZone(bool cylinder)
         {
+            if (Application.isPlaying) return null;
             Material blockerMat = EnsureNoSnowBlockerMaterial();
 
             bool hasBounds = TryComputeSelectionBounds(out Bounds fitBounds);
@@ -1391,6 +1679,7 @@ namespace VRCSnow.Editor
 
         public static GameObject CreateAndBindMaskZone(VRCSnowWeatherController ctrl)
         {
+            if (Application.isPlaying) return null;
             bool hasBounds = TryComputeSelectionBounds(out Bounds fitBounds);
 
             GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.MaskZonePrefabPath);
@@ -1444,6 +1733,7 @@ namespace VRCSnow.Editor
 
         private static void UnbindMaskZoneSlot(VRCSnowWeatherController ctrl, int index)
         {
+            if (Application.isPlaying) return;
             if (ctrl == null || ctrl.maskZones == null || index < 0 || index >= ctrl.maskZones.Length) return;
             List<VRCSnowMaskZone> next = new List<VRCSnowMaskZone>();
             for (int i = 0; i < ctrl.maskZones.Length; i++)
@@ -1542,25 +1832,272 @@ namespace VRCSnow.Editor
         {
             if (mesh == null || !mesh.isReadable) return null;
             int id = mesh.GetInstanceID();
-            if (MeshSampledNormalsCache.TryGetValue(id, out Vector3[] cached)) return cached;
+            int vCount = mesh.vertexCount;
+            int sCount = mesh.subMeshCount;
+            Vector3 bSize = mesh.bounds.size;
+            if (MeshSampledNormalsCache.TryGetValue(id, out CachedMeshNormalsEntry cached)
+                && cached.vertexCount == vCount
+                && cached.subMeshCount == sCount
+                && (cached.boundsSize - bSize).sqrMagnitude < 1e-6f)
+            {
+                return cached.normals;
+            }
 
             Vector3[] all = mesh.normals;
+            Vector3[] sampled;
             if (all == null || all.Length == 0)
             {
-                MeshSampledNormalsCache[id] = Array.Empty<Vector3>();
-                return Array.Empty<Vector3>();
+                sampled = Array.Empty<Vector3>();
             }
-            int step = Mathf.Max(1, all.Length / 64);
-            int cap = (all.Length + step - 1) / step;
-            Vector3[] sampled = new Vector3[cap];
-            int idx = 0;
-            for (int i = 0; i < all.Length && idx < cap; i += step)
+            else
             {
-                sampled[idx++] = all[i];
+                int step = Mathf.Max(1, all.Length / 64);
+                int cap = (all.Length + step - 1) / step;
+                sampled = new Vector3[cap];
+                int idx = 0;
+                for (int i = 0; i < all.Length && idx < cap; i += step)
+                {
+                    sampled[idx++] = all[i];
+                }
             }
             if (MeshSampledNormalsCache.Count > 512) MeshSampledNormalsCache.Clear();
-            MeshSampledNormalsCache[id] = sampled;
+            MeshSampledNormalsCache[id] = new CachedMeshNormalsEntry
+            {
+                vertexCount = vCount,
+                subMeshCount = sCount,
+                boundsSize = bSize,
+                normals = sampled
+            };
             return sampled;
+        }
+
+        // Unambiguous horizontal/landscape/vegetation structures: NEVER skipped by geometry OBB or name checks!
+        private static readonly HashSet<string> StrongNonWallTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "roof", "roofs", "rooftop", "floor", "floors", "ground", "road", "roads",
+            "street", "path", "sidewalk", "pavement", "stair", "stairs", "step", "steps",
+            "patio", "deck", "terrace", "ceiling", "ledge", "eave", "eaves", "gutter",
+            "terrain", "yard", "plaza", "bridge", "bench", "table", "crate", "sill",
+            "cap", "doormat", "chimney",
+            "tree", "trees", "bush", "bushes", "foliage", "leaf", "leaves", "grass",
+            "plant", "shrub", "pine", "spruce", "oak", "birch", "hedge"
+        };
+
+        private static readonly HashSet<string> VerticalWallIncludeTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "wall", "walls", "door", "doors", "doorway", "doorframe",
+            "window", "windows", "windowframe", "shutter", "shutters",
+            "pillar", "pillars", "column", "columns",
+            "curtain", "curtains", "blind", "blinds",
+            "facade", "siding", "cladding", "wainscot", "mullion"
+        };
+
+        private static void AnalyzeNameWallTokens(string name, out bool hasStrongNonWall, out bool hasWallToken)
+        {
+            hasStrongNonWall = false;
+            hasWallToken = false;
+            if (string.IsNullOrEmpty(name)) return;
+
+            // Explicit multi-character Chinese non-wall terms (avoid single chars "地"/"顶"/"路" which miss 落地窗/顶楼外墙/路边围墙!)
+            if (name.IndexOf("屋顶", StringComparison.Ordinal) >= 0
+                || name.IndexOf("房顶", StringComparison.Ordinal) >= 0
+                || name.IndexOf("顶面", StringComparison.Ordinal) >= 0
+                || name.IndexOf("地面", StringComparison.Ordinal) >= 0
+                || name.IndexOf("地板", StringComparison.Ordinal) >= 0
+                || name.IndexOf("地砖", StringComparison.Ordinal) >= 0
+                || name.IndexOf("路面", StringComparison.Ordinal) >= 0
+                || name.IndexOf("道路", StringComparison.Ordinal) >= 0
+                || name.IndexOf("台阶", StringComparison.Ordinal) >= 0
+                || name.IndexOf("楼梯", StringComparison.Ordinal) >= 0
+                || name.IndexOf("阳台", StringComparison.Ordinal) >= 0
+                || name.IndexOf("露台", StringComparison.Ordinal) >= 0
+                || name.IndexOf("屋檐", StringComparison.Ordinal) >= 0
+                || name.IndexOf("广场", StringComparison.Ordinal) >= 0
+                || name.IndexOf("窗台", StringComparison.Ordinal) >= 0
+                || name.IndexOf("地垫", StringComparison.Ordinal) >= 0
+                || name.IndexOf("树木", StringComparison.Ordinal) >= 0
+                || name.IndexOf("灌木", StringComparison.Ordinal) >= 0
+                || name.IndexOf("树叶", StringComparison.Ordinal) >= 0
+                || name.IndexOf("草地", StringComparison.Ordinal) >= 0)
+            {
+                hasStrongNonWall = true;
+                return;
+            }
+
+            // Tokenize ASCII words on non-letter separators AND CamelCase boundaries
+            // so "Outdoor_Floor" never matches "door", "WallAndRoof" gets excluded by "roof",
+            // and "StoneWall" / "Courtyard_Wall" / "Porch_Column" still match as walls!
+            int len = name.Length;
+            int tokStart = -1;
+            for (int i = 0; i <= len; i++)
+            {
+                bool isAsciiLetter = i < len && ((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= 'A' && name[i] <= 'Z'));
+                bool camelSplit = false;
+                if (isAsciiLetter && tokStart >= 0 && i > tokStart)
+                {
+                    char prev = name[i - 1];
+                    char cur = name[i];
+                    if (prev >= 'a' && prev <= 'z' && cur >= 'A' && cur <= 'Z')
+                    {
+                        camelSplit = true;
+                    }
+                }
+
+                if (tokStart >= 0 && (!isAsciiLetter || camelSplit))
+                {
+                    string tok = name.Substring(tokStart, i - tokStart);
+                    if (StrongNonWallTokens.Contains(tok))
+                    {
+                        hasStrongNonWall = true;
+                        return;
+                    }
+                    if (VerticalWallIncludeTokens.Contains(tok)) hasWallToken = true;
+                    tokStart = isAsciiLetter ? i : -1;
+                }
+                else if (tokStart < 0 && isAsciiLetter)
+                {
+                    tokStart = i;
+                }
+            }
+
+            if (!hasWallToken)
+            {
+                hasWallToken = name.IndexOf("墙", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("立柱", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("柱子", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("石柱", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("窗户", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("窗框", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("窗帘", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("落地窗", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("门框", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("门板", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("木门", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("大门", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("百叶窗", StringComparison.Ordinal) >= 0;
+            }
+        }
+
+        private static Vector3[] ExtractSubMeshTrianglesForConversion(
+            Mesh mesh,
+            int subMeshIndex,
+            Dictionary<long, Vector3[]> localCache)
+        {
+            if (mesh == null || !mesh.isReadable || subMeshIndex < 0 || subMeshIndex >= mesh.subMeshCount) return null;
+            long key = ((long)mesh.GetInstanceID() << 16) ^ (uint)subMeshIndex;
+            if (localCache != null && localCache.TryGetValue(key, out Vector3[] cached)) return cached;
+
+            if (mesh.GetTopology(subMeshIndex) != MeshTopology.Triangles)
+            {
+                if (localCache != null) localCache[key] = Array.Empty<Vector3>();
+                return Array.Empty<Vector3>();
+            }
+
+            Vector3[] verts = mesh.vertices;
+            int[] tris = mesh.GetTriangles(subMeshIndex);
+            if (verts == null || verts.Length < 3 || tris == null || tris.Length < 3)
+            {
+                if (localCache != null) localCache[key] = Array.Empty<Vector3>();
+                return Array.Empty<Vector3>();
+            }
+
+            // Full scan up to 4096 triangles (never misses 2 large roof tris after 510 bevel tris!);
+            // stride up to 2048 triangles for ultra-dense meshes.
+            int triCount = tris.Length / 3;
+            int step = triCount <= 4096 ? 1 : Mathf.Max(1, triCount / 2048);
+            int sampleCount = (triCount + step - 1) / step;
+            Vector3[] sampled = new Vector3[sampleCount * 3];
+            int outIdx = 0;
+            for (int t = 0; t < triCount && outIdx + 2 < sampled.Length; t += step)
+            {
+                int i0 = tris[t * 3];
+                int i1 = tris[t * 3 + 1];
+                int i2 = tris[t * 3 + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= verts.Length || i1 >= verts.Length || i2 >= verts.Length) continue;
+                sampled[outIdx++] = verts[i0];
+                sampled[outIdx++] = verts[i1];
+                sampled[outIdx++] = verts[i2];
+            }
+            if (outIdx < sampled.Length) Array.Resize(ref sampled, outIdx);
+
+            if (localCache != null) localCache[key] = sampled;
+            return sampled;
+        }
+
+        private static bool IsLikelyVerticalWallMeshFallback(MeshRenderer mr, Mesh mesh, bool hasWallName)
+        {
+            Transform tr = mr.transform;
+            Vector3 localSize = mesh.bounds.size;
+            Vector3 ex = tr.TransformVector(new Vector3(localSize.x, 0f, 0f));
+            Vector3 ey = tr.TransformVector(new Vector3(0f, localSize.y, 0f));
+            Vector3 ez = tr.TransformVector(new Vector3(0f, 0f, localSize.z));
+            Vector3 aXY = Vector3.Cross(ex, ey);
+            Vector3 aYZ = Vector3.Cross(ey, ez);
+            Vector3 aZX = Vector3.Cross(ez, ex);
+            float obbTopArea = Mathf.Abs(aXY.y) + Mathf.Abs(aYZ.y) + Mathf.Abs(aZX.y);
+            float obbTotalArea = 2f * (aXY.magnitude + aYZ.magnitude + aZX.magnitude);
+            if (obbTotalArea > 1e-5f)
+            {
+                float obbRatio = obbTopArea / obbTotalArea;
+                if (obbRatio < 0.12f) return true;
+                // Flat horizontal slabs (e.g. Window_Sill, Door_Mat, Wall_Cap) must NOT fall through to name skip!
+                if (obbRatio > 0.36f || mr.bounds.size.y < 0.40f) return false;
+            }
+            return hasWallName;
+        }
+
+        /// <summary>
+        /// Per-submesh vertical wall fool-proofing detector during whole-building Convert PBR:
+        /// 1) Honors explicit non-wall names (roof/floor/stairs/trees) before any geometry heuristic.
+        /// 2) Readable meshes: per-submesh world-space triangle-area upward ratio (full scan <= 4096 tris, mirrored scale safe).
+        /// 3) Non-readable FBX meshes: rotation-invariant OBB upward ratio + flat-slab guard + token-safe name fallback.
+        /// </summary>
+        private static bool IsLikelyVerticalWallSubMesh(
+            MeshRenderer mr,
+            Mesh mesh,
+            int subMeshIndex,
+            bool hasStrongNonWallName,
+            bool hasWallName,
+            Dictionary<long, Vector3[]> localTriCache)
+        {
+            if (mr == null || mesh == null || hasStrongNonWallName) return false;
+            Transform tr = mr.transform;
+
+            if (mesh.isReadable && subMeshIndex >= 0 && subMeshIndex < mesh.subMeshCount)
+            {
+                Vector3[] triVerts = ExtractSubMeshTrianglesForConversion(mesh, subMeshIndex, localTriCache);
+                if (triVerts != null && triVerts.Length >= 3)
+                {
+                    bool isMirrored = tr.localToWorldMatrix.determinant < 0f;
+                    float upwardArea = 0f;
+                    float totalArea = 0f;
+                    for (int i = 0; i + 2 < triVerts.Length; i += 3)
+                    {
+                        Vector3 p0 = tr.TransformPoint(triVerts[i]);
+                        Vector3 p1 = tr.TransformPoint(triVerts[i + 1]);
+                        Vector3 p2 = tr.TransformPoint(triVerts[i + 2]);
+                        Vector3 cross = Vector3.Cross(p1 - p0, p2 - p0);
+                        if (isMirrored) cross = -cross;
+                        float dblArea = cross.magnitude;
+                        if (dblArea <= 1e-6f) continue;
+                        totalArea += dblArea;
+                        if ((cross.y / dblArea) >= 0.35f)
+                        {
+                            upwardArea += dblArea;
+                        }
+                    }
+                    if (totalArea > 1e-5f)
+                    {
+                        float upRatio = upwardArea / totalArea;
+                        if (upRatio < 0.12f) return true;
+                        // Keep readable deep window frames / slatted shutters consistent with non-readable FBX name fallback
+                        if (hasWallName && upRatio < 0.36f && mr.bounds.size.y >= 0.40f) return true;
+                        return false;
+                    }
+                }
+            }
+
+            return IsLikelyVerticalWallMeshFallback(mr, mesh, hasWallName);
         }
 
         private static bool HasHorizontalOrSlopedRoofGeometry(MeshRenderer mr, Mesh mesh)
@@ -1731,6 +2268,7 @@ namespace VRCSnow.Editor
 
         public static int ApplyGlassRoofBlockerToTargets(List<MeshRenderer> targets)
         {
+            if (Application.isPlaying) return 0;
             Material blockerMat = EnsureNoSnowBlockerMaterial();
             if (blockerMat == null || targets == null || targets.Count == 0) return 0;
 
@@ -1818,7 +2356,7 @@ namespace VRCSnow.Editor
 
         public static int SetObjectsSnowRule(List<MeshRenderer> targets, SnowObjectRule rule, Material fallbackOverlayMat)
         {
-            if (targets == null || targets.Count == 0) return 0;
+            if (Application.isPlaying || targets == null || targets.Count == 0) return 0;
 
             Undo.IncrementCurrentGroup();
             int undoGroup = Undo.GetCurrentGroup();
@@ -1841,6 +2379,7 @@ namespace VRCSnow.Editor
 
             Dictionary<Material, Material> isolatedCloneMap = new Dictionary<Material, Material>();
             int affected = 0;
+            bool anyBackupWritten = false;
 
             for (int i = 0; i < targets.Count; i++)
             {
@@ -1875,9 +2414,13 @@ namespace VRCSnow.Editor
                     }
                     if (dirtyMatArr)
                     {
+                        VRCSnowMaterialBackupStore.RecordRendererBeforeSnow(mr, isFromSnowRuleEdit: true);
+                        anyBackupWritten = true;
                         Undo.RecordObject(mr, "Assign No-Snow Material");
                         mr.sharedMaterials = mats;
                         EditorUtility.SetDirty(mr);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(mr);
+                        if (mr.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(mr.gameObject.scene);
                     }
                 }
                 else
@@ -1912,9 +2455,13 @@ namespace VRCSnow.Editor
                     }
                     if (dirtyMatArr)
                     {
+                        VRCSnowMaterialBackupStore.RecordRendererBeforeSnow(mr, isFromSnowRuleEdit: true);
+                        anyBackupWritten = true;
                         Undo.RecordObject(mr, "Assign Snow Rule Material");
                         mr.sharedMaterials = mats;
                         EditorUtility.SetDirty(mr);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(mr);
+                        if (mr.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(mr.gameObject.scene);
                     }
 
                     // If object uses third-party shader (e.g. lilToon/Standard), use/update non-destructive SnowAccumOverlay!
@@ -1952,6 +2499,7 @@ namespace VRCSnow.Editor
                 if (handledThis) affected++;
             }
 
+            if (anyBackupWritten) VRCSnowMaterialBackupStore.SaveToDisk();
             AssetDatabase.SaveAssets();
             Undo.CollapseUndoOperations(undoGroup);
             VRCSnowSceneViewPreview.MarkDirty();
@@ -2055,6 +2603,33 @@ namespace VRCSnow.Editor
             return list;
         }
 
+        private static List<Renderer> CollectSelectedRevertableRenderers(bool includeChildren)
+        {
+            List<Renderer> list = new List<Renderer>();
+            HashSet<Renderer> seen = new HashSet<Renderer>();
+            foreach (GameObject sel in Selection.gameObjects)
+            {
+                if (sel == null || !sel.scene.IsValid()) continue;
+                if (sel.GetComponentInParent<VRCSnowWeatherController>() != null) continue;
+                if (sel.GetComponentInParent<VRCSnowMaskZone>() != null) continue;
+                if (sel.GetComponentInParent<VRCSnowRoofSnowShed>() != null) continue;
+
+                Renderer[] rs = includeChildren
+                    ? sel.GetComponentsInChildren<Renderer>(true)
+                    : sel.GetComponents<Renderer>();
+                for (int i = 0; i < rs.Length; i++)
+                {
+                    Renderer r = rs[i];
+                    if (r == null || seen.Contains(r)) continue;
+                    if (!(r is MeshRenderer || r is SkinnedMeshRenderer)) continue;
+                    if (IsBlockerOrOverlay(r)) continue;
+                    seen.Add(r);
+                    list.Add(r);
+                }
+            }
+            return list;
+        }
+
         private static List<Terrain> CollectSelectedTerrains(bool includeChildren)
         {
             List<Terrain> list = new List<Terrain>();
@@ -2086,7 +2661,7 @@ namespace VRCSnow.Editor
 
         private static int RestoreDefaultTerrainMaterial(List<Terrain> terrains)
         {
-            if (terrains == null || terrains.Count == 0) return 0;
+            if (Application.isPlaying || terrains == null || terrains.Count == 0) return 0;
             Undo.IncrementCurrentGroup();
             int undoGroup = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("Restore Default Terrain Material");
@@ -2110,7 +2685,7 @@ namespace VRCSnow.Editor
 
         public static int ApplySnowToTerrains(List<Terrain> terrains)
         {
-            if (terrains == null || terrains.Count == 0) return 0;
+            if (Application.isPlaying || terrains == null || terrains.Count == 0) return 0;
             Material terrMat = AssetDatabase.LoadAssetAtPath<Material>(DefaultTerrainMatPath);
             if (terrMat == null)
             {
@@ -2283,6 +2858,7 @@ namespace VRCSnow.Editor
 
         private static Material DuplicateOverlayMaterial(Material src)
         {
+            if (Application.isPlaying) return null;
             Material baseMat = EnsureDefaultOverlayMaterial(src);
             if (baseMat == null) return null;
 
@@ -2374,6 +2950,7 @@ namespace VRCSnow.Editor
 
         public static int ApplyOverlayToTargets(List<MeshRenderer> targets, Material overlayMat)
         {
+            if (Application.isPlaying) return 0;
             Material mat = EnsureDefaultOverlayMaterial(overlayMat);
             if (mat == null || targets == null || targets.Count == 0) return 0;
 
@@ -2512,12 +3089,15 @@ namespace VRCSnow.Editor
                 {
                     EditorGUILayout.BeginHorizontal();
                     EditorGUILayout.LabelField($"屋顶排查：所选物体超出锁定防雪半径 ({ctrl.occlusionOrthoSize:F0}m)。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
-                    if (GUILayout.Button("扩大范围", EditorStyles.miniButton, GUILayout.Width(64f)))
+                    using (new EditorGUI.DisabledScope(Application.isPlaying))
                     {
-                        float needed = Mathf.Clamp(Mathf.Max(dx, dz) + 8f, 16f, 96f);
-                        VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Expand VRCSnow Occlusion Range", c => c.occlusionOrthoSize = needed);
-                        InvalidateCaches();
-                        GUIUtility.ExitGUI();
+                        if (GUILayout.Button("扩大范围", EditorStyles.miniButton, GUILayout.Width(64f)))
+                        {
+                            float needed = Mathf.Clamp(Mathf.Max(dx, dz) + 8f, 16f, 96f);
+                            VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Expand VRCSnow Occlusion Range", c => c.occlusionOrthoSize = needed);
+                            InvalidateCaches();
+                            GUIUtility.ExitGUI();
+                        }
                     }
                     EditorGUILayout.EndHorizontal();
                     return;
@@ -2633,25 +3213,28 @@ namespace VRCSnow.Editor
             MeshRenderer faultyRoof = _roofDiagFaultyRoof;
             if (faultyRoof == null) return;
 
-            float liveMaxY = faultyRoof.bounds.max.y;
-            if (liveMaxY > camY - 1.0f)
+            float cachedMaxY = _roofDiagFaultyMaxY;
+            if (cachedMaxY > camY - 1.0f)
             {
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField($"屋顶排查：「{faultyRoof.name}」顶高超出深度相机 ({camY:F0}m)。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
-                if (GUILayout.Button("抬高相机", EditorStyles.miniButton, GUILayout.Width(64f)))
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    float nextH = Mathf.Ceil(liveMaxY - camBaseY + 12f);
-                    VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Raise VRCSnow Occlusion Camera", c => c.occlusionCameraHeight = nextH);
-                    if (ctrl.occlusionDepthCamera != null)
+                    if (GUILayout.Button("抬高相机", EditorStyles.miniButton, GUILayout.Width(64f)))
                     {
-                        Undo.RecordObject(ctrl.occlusionDepthCamera, "Sync VRCSnow Occlusion FarClip");
-                        ctrl.occlusionDepthCamera.farClipPlane = Mathf.Max(200f, nextH + 120f);
-                        EditorUtility.SetDirty(ctrl.occlusionDepthCamera);
-                        PrefabUtility.RecordPrefabInstancePropertyModifications(ctrl.occlusionDepthCamera);
-                        if (ctrl.occlusionDepthCamera.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(ctrl.occlusionDepthCamera.gameObject.scene);
+                        float nextH = Mathf.Ceil(faultyRoof.bounds.max.y - camBaseY + 12f);
+                        VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "Raise VRCSnow Occlusion Camera", c => c.occlusionCameraHeight = nextH);
+                        if (ctrl.occlusionDepthCamera != null)
+                        {
+                            Undo.RecordObject(ctrl.occlusionDepthCamera, "Sync VRCSnow Occlusion FarClip");
+                            ctrl.occlusionDepthCamera.farClipPlane = Mathf.Max(200f, nextH + 120f);
+                            EditorUtility.SetDirty(ctrl.occlusionDepthCamera);
+                            PrefabUtility.RecordPrefabInstancePropertyModifications(ctrl.occlusionDepthCamera);
+                            if (ctrl.occlusionDepthCamera.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(ctrl.occlusionDepthCamera.gameObject.scene);
+                        }
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
                     }
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
                 }
                 EditorGUILayout.EndHorizontal();
             }
@@ -2659,12 +3242,15 @@ namespace VRCSnow.Editor
             {
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField($"屋顶排查：头顶「{faultyRoof.name}」在排除层 Layer {faultyRoof.gameObject.layer} ({LayerMask.LayerToName(faultyRoof.gameObject.layer)})，不会挡雪。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
-                if (GUILayout.Button("1:1 封顶", EditorStyles.miniButton, GUILayout.Width(62f)))
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    ApplyGlassRoofBlockerToTargets(new List<MeshRenderer> { faultyRoof });
-                    SetFeedback($"已为 {faultyRoof.name} 添加防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button("1:1 封顶", EditorStyles.miniButton, GUILayout.Width(62f)))
+                    {
+                        ApplyGlassRoofBlockerToTargets(new List<MeshRenderer> { faultyRoof });
+                        SetFeedback($"已为 {faultyRoof.name} 添加防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
                 EditorGUILayout.EndHorizontal();
             }
@@ -2672,12 +3258,15 @@ namespace VRCSnow.Editor
             {
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField($"屋顶排查：头顶「{faultyRoof.name}」材质为 {_roofDiagFaultyBadTagName}，不会写入防雪深度图。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
-                if (GUILayout.Button("1:1 封顶", EditorStyles.miniButton, GUILayout.Width(62f)))
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    ApplyGlassRoofBlockerToTargets(new List<MeshRenderer> { faultyRoof });
-                    SetFeedback($"已为 {faultyRoof.name} 添加防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
-                    InvalidateCaches();
-                    GUIUtility.ExitGUI();
+                    if (GUILayout.Button("1:1 封顶", EditorStyles.miniButton, GUILayout.Width(62f)))
+                    {
+                        ApplyGlassRoofBlockerToTargets(new List<MeshRenderer> { faultyRoof });
+                        SetFeedback($"已为 {faultyRoof.name} 添加防雪封顶。", VRCSnowEditorUI.StatusKind.Ok);
+                        InvalidateCaches();
+                        GUIUtility.ExitGUI();
+                    }
                 }
                 EditorGUILayout.EndHorizontal();
             }
@@ -2703,7 +3292,7 @@ namespace VRCSnow.Editor
 
         private static int RemoveGeneratedChildren(List<GameObject> objs, string undoLabel)
         {
-            if (objs == null || objs.Count == 0) return 0;
+            if (Application.isPlaying || objs == null || objs.Count == 0) return 0;
             Undo.IncrementCurrentGroup();
             int undoGroup = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName(undoLabel);
@@ -2723,13 +3312,20 @@ namespace VRCSnow.Editor
             List<MeshRenderer> targets,
             SnowMaterialPreset preset,
             bool cloneMaterials,
+            bool skipVerticalWalls,
             out int skippedAlreadySnow,
             out int skippedTransparent,
-            out int foliageConverted)
+            out int foliageConverted,
+            out int skippedVerticalWalls,
+            out int missingAlbedoWarnCount)
         {
             skippedAlreadySnow = 0;
             skippedTransparent = 0;
             foliageConverted = 0;
+            skippedVerticalWalls = 0;
+            missingAlbedoWarnCount = 0;
+            if (Application.isPlaying) return 0;
+
             Shader snowShader = Shader.Find(SnowSurfaceShaderName);
             Shader foliageShader = Shader.Find(SnowFoliageShaderName);
             if (snowShader == null || targets == null || targets.Count == 0) return 0;
@@ -2741,8 +3337,42 @@ namespace VRCSnow.Editor
             Undo.SetCurrentGroupName("Convert Materials to VRCSnow LitSnowSurface");
 
             Dictionary<Material, Material> convertedMap = new Dictionary<Material, Material>();
+            Dictionary<long, Vector3[]> localTriCache = new Dictionary<long, Vector3[]>();
             HashSet<Material> skippedSet = new HashSet<Material>();
             HashSet<Material> skippedTransSet = new HashSet<Material>();
+            HashSet<Material> skippedWallMaterials = null;
+            bool anyBackupWritten = false;
+
+            // When in-place mode (cloneMaterials=false) skips vertical walls, pre-collect materials worn by skipped walls
+            // so converting a floor that shares the same material clones an isolated copy instead of modifying the skipped wall!
+            if (skipVerticalWalls && !cloneMaterials)
+            {
+                skippedWallMaterials = new HashSet<Material>();
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    MeshRenderer mr = targets[i];
+                    if (mr == null || IsLikelyWaterSurfaceName(mr.gameObject.name)) continue;
+                    Material[] mats = mr.sharedMaterials;
+                    if (mats == null || mats.Length == 0) continue;
+                    MeshFilter mf = mr.GetComponent<MeshFilter>();
+                    Mesh sharedMesh = mf != null ? mf.sharedMesh : null;
+                    AnalyzeNameWallTokens(mr.gameObject.name, out bool hasNonWall, out bool hasWall);
+                    for (int s = 0; s < mats.Length; s++)
+                    {
+                        Material orig = mats[s];
+                        if (orig == null) continue;
+                        if (orig.shader != null && orig.shader.name.StartsWith("VRCSnow/", StringComparison.Ordinal)) continue;
+                        bool isTrans = IsTrueTransparentMaterial(orig, out bool isCutout)
+                            || IsLikelyWaterSurfaceName(orig.name)
+                            || (orig.shader != null && IsLikelyWaterSurfaceName(orig.shader.name));
+                        if (isTrans || isCutout) continue;
+                        if (IsLikelyVerticalWallSubMesh(mr, sharedMesh, s, hasNonWall, hasWall, localTriCache))
+                        {
+                            skippedWallMaterials.Add(orig);
+                        }
+                    }
+                }
+            }
 
             for (int i = 0; i < targets.Count; i++)
             {
@@ -2750,6 +3380,7 @@ namespace VRCSnow.Editor
                 if (mr == null) continue;
                 Material[] mats = mr.sharedMaterials;
                 if (mats == null || mats.Length == 0) continue;
+
                 if (IsLikelyWaterSurfaceName(mr.gameObject.name))
                 {
                     for (int ws = 0; ws < mats.Length; ws++)
@@ -2759,7 +3390,17 @@ namespace VRCSnow.Editor
                     continue;
                 }
 
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                Mesh sharedMesh = mf != null ? mf.sharedMesh : null;
+                bool hasStrongNonWallName = false;
+                bool hasWallName = false;
+                if (skipVerticalWalls)
+                {
+                    AnalyzeNameWallTokens(mr.gameObject.name, out hasStrongNonWallName, out hasWallName);
+                }
+
                 bool rendererDirty = false;
+                bool anyWallSlotSkipped = false;
                 for (int s = 0; s < mats.Length; s++)
                 {
                     Material orig = mats[s];
@@ -2781,15 +3422,26 @@ namespace VRCSnow.Editor
                         continue;
                     }
 
+                    // Per-submesh vertical wall fool-proofing: NEVER skips Cutout foliage/grass/trees!
+                    if (skipVerticalWalls && !isCutout
+                        && IsLikelyVerticalWallSubMesh(mr, sharedMesh, s, hasStrongNonWallName, hasWallName, localTriCache))
+                    {
+                        anyWallSlotSkipped = true;
+                        continue;
+                    }
+
                     if (!convertedMap.TryGetValue(orig, out Material dst))
                     {
                         Shader targetSh = (isCutout && foliageShader != null) ? foliageShader : snowShader;
                         SnowMaterialPreset effPreset = (isCutout && foliageShader != null) ? SnowMaterialPreset.FoliageCutout : preset;
-                        dst = MigrateSingleMaterialToSnow(orig, targetSh, effPreset, cloneMaterials, out _);
+                        bool isolateClone = cloneMaterials || (skippedWallMaterials != null && skippedWallMaterials.Contains(orig));
+                        dst = MigrateSingleMaterialToSnow(orig, targetSh, effPreset, isolateClone, out bool didClone, out bool missingAlbedo);
                         if (dst != null)
                         {
                             convertedMap[orig] = dst;
+                            if (!didClone) anyBackupWritten = true;
                             if (effPreset == SnowMaterialPreset.FoliageCutout) foliageConverted++;
+                            if (missingAlbedo) missingAlbedoWarnCount++;
                         }
                     }
 
@@ -2800,8 +3452,15 @@ namespace VRCSnow.Editor
                     }
                 }
 
+                if (anyWallSlotSkipped)
+                {
+                    skippedVerticalWalls++;
+                }
+
                 if (rendererDirty)
                 {
+                    VRCSnowMaterialBackupStore.RecordRendererBeforeSnow(mr);
+                    anyBackupWritten = true;
                     Undo.RecordObject(mr, "Assign Converted VRCSnow Materials");
                     mr.sharedMaterials = mats;
                     EditorUtility.SetDirty(mr);
@@ -2810,6 +3469,7 @@ namespace VRCSnow.Editor
                 }
             }
 
+            if (anyBackupWritten) VRCSnowMaterialBackupStore.SaveToDisk();
             AssetDatabase.SaveAssets();
             Undo.CollapseUndoOperations(undoGroup);
             VRCSnowSceneViewPreview.MarkDirty();
@@ -2956,7 +3616,7 @@ namespace VRCSnow.Editor
 
         public static int RepairMissingSnowTextures(List<Material> materials)
         {
-            if (materials == null || materials.Count == 0) return 0;
+            if (Application.isPlaying || materials == null || materials.Count == 0) return 0;
             Undo.IncrementCurrentGroup();
             int undoGroup = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("Repair Missing VRCSnow Textures");
@@ -2991,9 +3651,25 @@ namespace VRCSnow.Editor
             out int clonedCount,
             out int replacedSceneRenderers)
         {
+            return ConvertMaterialAssetsToSnow(
+                materials, preset, cloneMaterials,
+                out repairedCount, out clonedCount, out replacedSceneRenderers, out _);
+        }
+
+        public static int ConvertMaterialAssetsToSnow(
+            List<Material> materials,
+            SnowMaterialPreset preset,
+            bool cloneMaterials,
+            out int repairedCount,
+            out int clonedCount,
+            out int replacedSceneRenderers,
+            out int missingAlbedoWarnCount)
+        {
             repairedCount = 0;
             clonedCount = 0;
             replacedSceneRenderers = 0;
+            missingAlbedoWarnCount = 0;
+            if (Application.isPlaying) return 0;
 
             string targetShaderName = (preset == SnowMaterialPreset.FoliageCutout) ? SnowFoliageShaderName : SnowSurfaceShaderName;
             Shader targetShader = Shader.Find(targetShaderName);
@@ -3004,8 +3680,10 @@ namespace VRCSnow.Editor
             Undo.SetCurrentGroupName("Add VRCSnow to Selected Materials");
 
             Dictionary<Material, Material> clonedSwapMap = new Dictionary<Material, Material>();
+            HashSet<Material> alreadySnowSwapped = new HashSet<Material>();
             Material lastCloned = null;
             int upgradedCount = 0;
+            bool anyBackupWritten = false;
 
             for (int i = 0; i < materials.Count; i++)
             {
@@ -3029,6 +3707,11 @@ namespace VRCSnow.Editor
                 // Already on target shader: respect cloneMaterials / read-only protection before mutating!
                 if (orig.shader != null && orig.shader.name == targetShaderName)
                 {
+                    if (preset == SnowMaterialPreset.FoliageCutout && !cloneMaterials)
+                    {
+                        continue;
+                    }
+
                     Material targetMat = orig;
                     bool clonedExisting = false;
                     if (cloneMaterials || IsReadOnlyMaterialAsset(orig))
@@ -3043,6 +3726,7 @@ namespace VRCSnow.Editor
                         clonedCount++;
                         lastCloned = targetMat;
                         clonedSwapMap[orig] = targetMat;
+                        alreadySnowSwapped.Add(orig);
                     }
 
                     bool modified = clonedExisting;
@@ -3065,15 +3749,22 @@ namespace VRCSnow.Editor
                     continue;
                 }
 
-                Material dst = MigrateSingleMaterialToSnow(orig, targetShader, preset, cloneMaterials, out bool didClone);
+                bool origWasVRCSnow = orig.shader != null && orig.shader.name.StartsWith("VRCSnow/", StringComparison.Ordinal);
+                Material dst = MigrateSingleMaterialToSnow(orig, targetShader, preset, cloneMaterials, out bool didClone, out bool missingAlbedo);
                 if (dst != null)
                 {
                     upgradedCount++;
+                    if (missingAlbedo) missingAlbedoWarnCount++;
                     if (didClone)
                     {
                         clonedCount++;
                         lastCloned = dst;
                         clonedSwapMap[orig] = dst;
+                        if (origWasVRCSnow) alreadySnowSwapped.Add(orig);
+                    }
+                    else
+                    {
+                        anyBackupWritten = true;
                     }
                 }
             }
@@ -3087,25 +3778,34 @@ namespace VRCSnow.Editor
                     Material[] mats = r.sharedMaterials;
                     if (mats == null || mats.Length == 0) continue;
                     bool dirty = false;
+                    bool allSwappedWereAlreadySnow = true;
                     for (int s = 0; s < mats.Length; s++)
                     {
-                        if (mats[s] != null && clonedSwapMap.TryGetValue(mats[s], out Material swapped))
+                        Material curSlot = mats[s];
+                        if (curSlot != null && clonedSwapMap.TryGetValue(curSlot, out Material swapped))
                         {
+                            if (!alreadySnowSwapped.Contains(curSlot)) allSwappedWereAlreadySnow = false;
                             mats[s] = swapped;
                             dirty = true;
                         }
                     }
                     if (dirty)
                     {
+                        VRCSnowMaterialBackupStore.RecordRendererBeforeSnow(r, isFromSnowRuleEdit: allSwappedWereAlreadySnow);
+                        anyBackupWritten = true;
                         Undo.RecordObject(r, "Replace Scene Material with Cloned VRCSnow Material");
                         r.sharedMaterials = mats;
                         EditorUtility.SetDirty(r);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(r);
+                        EditorSceneManager.MarkSceneDirty(r.gameObject.scene);
                         replacedSceneRenderers++;
                     }
                 }
             }
 
-            if (upgradedCount > 0 || repairedCount > 0)
+            if (anyBackupWritten) VRCSnowMaterialBackupStore.SaveToDisk();
+
+            if (upgradedCount > 0 || repairedCount > 0 || clonedCount > 0 || replacedSceneRenderers > 0)
             {
                 AssetDatabase.SaveAssets();
                 Undo.CollapseUndoOperations(undoGroup);
@@ -3117,20 +3817,219 @@ namespace VRCSnow.Editor
             return upgradedCount;
         }
 
+        private static bool IsBuiltinStandardLikeShader(string shaderName)
+        {
+            if (string.IsNullOrEmpty(shaderName)) return true;
+            return shaderName == "Standard"
+                || shaderName == "Standard (Specular setup)"
+                || shaderName.StartsWith("Legacy Shaders/", StringComparison.Ordinal)
+                || shaderName.StartsWith("Mobile/", StringComparison.Ordinal)
+                || shaderName.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal)
+                || shaderName.StartsWith("HDRP/", StringComparison.Ordinal);
+        }
+
+        private static readonly HashSet<string> FallbackTexExcludeTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "normal", "normalmap", "bump", "bumpmap",
+            "metal", "metallic", "metallicmap", "metallicglossmap",
+            "rough", "roughness", "roughnessmap", "gloss", "glossiness", "smooth", "smoothness",
+            "occ", "occlusion", "occlusionmap", "ao", "aomap", "aotex",
+            "emis", "emit", "emission", "emissive", "emissionmap",
+            "mask", "masks", "detail", "detailmask", "detailalbedomap", "detailnormalmap",
+            "matcap", "ramp", "shadow", "shadows", "shadowmap", "lightmap",
+            "cube", "cubemap", "env", "spec", "specular", "specglossmap",
+            "height", "heightmap", "disp", "displacement", "parallax",
+            "noise", "alpha", "opacity", "cutout", "dissolve",
+            "flow", "flowmap", "lut", "brdf", "outline", "rim", "rimlight",
+            "sss", "refl", "reflection", "sky", "skybox", "splat", "control",
+            "cloud", "clouds", "caustic", "caustics", "sparkle", "glint"
+        };
+
+        private static readonly HashSet<string> FallbackAlbedoHighTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "albedo", "albedomap", "base", "basemap", "basecolor", "basecolormap",
+            "diff", "diffuse", "diffusemap", "main", "maintex", "color", "colormap", "col", "primary"
+        };
+
+        private static readonly HashSet<string> FallbackAlbedoLowTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "tex", "texture", "map"
+        };
+
+        private static void ClassifyShaderTexPropertyName(string propName, out bool isExcluded, out bool isHighAlbedo, out bool isLowAlbedo)
+        {
+            isExcluded = false;
+            isHighAlbedo = false;
+            isLowAlbedo = false;
+            if (string.IsNullOrEmpty(propName)) return;
+
+            // Split ASCII shader property names on separators/digits AND CamelCase boundaries (including acronym start like _MainAO -> ["Main", "AO"])
+            // Also check adjacent two-token bigrams (e.g. _MatCapTex -> "Mat"+"Cap"="MatCap", _LightMap -> "Light"+"Map"="LightMap", _OutLineTex -> "Out"+"Line"="OutLine")!
+            int len = propName.Length;
+            int tokStart = -1;
+            string prevTok = null;
+            for (int i = 0; i <= len; i++)
+            {
+                bool isAsciiLetter = i < len && ((propName[i] >= 'a' && propName[i] <= 'z') || (propName[i] >= 'A' && propName[i] <= 'Z'));
+                bool camelSplit = false;
+                if (isAsciiLetter && tokStart >= 0 && i > tokStart)
+                {
+                    char prev = propName[i - 1];
+                    char cur = propName[i];
+                    bool prevLower = prev >= 'a' && prev <= 'z';
+                    bool curUpper = cur >= 'A' && cur <= 'Z';
+                    bool acronymWordEnd = prev >= 'A' && prev <= 'Z' && curUpper && (i + 1 < len) && (propName[i + 1] >= 'a' && propName[i + 1] <= 'z');
+                    if ((prevLower && curUpper) || acronymWordEnd)
+                    {
+                        camelSplit = true;
+                    }
+                }
+
+                if (tokStart >= 0 && (!isAsciiLetter || camelSplit))
+                {
+                    string tok = propName.Substring(tokStart, i - tokStart);
+                    if (FallbackTexExcludeTokens.Contains(tok)
+                        || (prevTok != null && FallbackTexExcludeTokens.Contains(prevTok + tok)))
+                    {
+                        isExcluded = true;
+                        isHighAlbedo = false;
+                        isLowAlbedo = false;
+                        return;
+                    }
+                    if (FallbackAlbedoHighTokens.Contains(tok)) isHighAlbedo = true;
+                    else if (FallbackAlbedoLowTokens.Contains(tok)) isLowAlbedo = true;
+                    prevTok = tok;
+                    tokStart = isAsciiLetter ? i : -1;
+                }
+                else if (tokStart < 0 && isAsciiLetter)
+                {
+                    tokStart = i;
+                }
+            }
+        }
+
+        private static Texture2D FindFallbackAlbedoTexture(Material orig, out string matchedPropName, out bool hasOtherNonNullTex)
+        {
+            matchedPropName = null;
+            hasOtherNonNullTex = false;
+            if (orig == null || orig.shader == null) return null;
+
+            Shader sh = orig.shader;
+            int count = sh.GetPropertyCount();
+            Texture2D lowConfidenceTex = null;
+            string lowConfidenceProp = null;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (sh.GetPropertyType(i) != ShaderPropertyType.Texture) continue;
+                if (sh.GetPropertyTextureDimension(i) != TextureDimension.Tex2D) continue;
+                string propName = sh.GetPropertyName(i);
+                if (string.IsNullOrEmpty(propName)) continue;
+                Texture raw = orig.GetTexture(propName);
+                if (raw == null) continue;
+                if (!(raw is Texture2D tex2D)) continue;
+                hasOtherNonNullTex = true;
+
+                ClassifyShaderTexPropertyName(propName, out bool isExcluded, out bool isHighAlbedo, out bool isLowAlbedo);
+                if (isExcluded) continue;
+
+                // Pass 1 (High-confidence albedo tokens: e.g. _TrimAlbedo, _PrimaryTex, _WallBaseColor)
+                if (isHighAlbedo)
+                {
+                    matchedPropName = propName;
+                    return tex2D;
+                }
+
+                // Pass 2 (Low-confidence fallback remembered until scan finishes: e.g. _FlowerTex, _Cao_Tex)
+                if (lowConfidenceTex == null && isLowAlbedo)
+                {
+                    lowConfidenceTex = tex2D;
+                    lowConfidenceProp = propName;
+                }
+            }
+
+            if (lowConfidenceTex != null)
+            {
+                matchedPropName = lowConfidenceProp;
+                return lowConfidenceTex;
+            }
+            return null;
+        }
+
+        private static Color ExtractSafeTintColor(Material orig, string albedoProp, Texture2D albedo, SnowMaterialPreset preset)
+        {
+            bool preferBaseColor = string.Equals(albedoProp, "_BaseMap", StringComparison.Ordinal)
+                || string.Equals(albedoProp, "_BaseColorMap", StringComparison.Ordinal)
+                || (albedo == null && orig.HasProperty("_BaseColor") && orig.HasProperty("_BaseMap"));
+            string[] colorProps = preferBaseColor
+                ? new[] { "_BaseColor", "_Color", "_TintColor", "_MainColor", "_AlbedoColor" }
+                : new[] { "_Color", "_BaseColor", "_TintColor", "_MainColor", "_AlbedoColor" };
+
+            Color tint = Color.white;
+            bool foundNonZeroAlpha = false;
+            bool foundAny = false;
+            for (int i = 0; i < colorProps.Length; i++)
+            {
+                if (!orig.HasProperty(colorProps[i])) continue;
+                Color c = orig.GetColor(colorProps[i]);
+                if (!foundAny)
+                {
+                    tint = c;
+                    foundAny = true;
+                }
+                if (c.a > 0.01f)
+                {
+                    tint = c;
+                    foundNonZeroAlpha = true;
+                    break;
+                }
+            }
+
+            // Prevent invisible Cutout foliage (o.Alpha = tex.a * _Color.a) or pure-black placeholder (0,0,0,0) PBR
+            if (!foundNonZeroAlpha && foundAny && albedo != null && tint.r <= 0.001f && tint.g <= 0.001f && tint.b <= 0.001f)
+            {
+                tint = Color.white;
+            }
+            if (preset == SnowMaterialPreset.FoliageCutout && tint.a < 0.05f)
+            {
+                tint.a = 1.0f;
+            }
+            return tint;
+        }
+
         private static Material MigrateSingleMaterialToSnow(
             Material orig,
             Shader targetShader,
             SnowMaterialPreset preset,
             bool cloneMaterials,
-            out bool didClone)
+            out bool didClone,
+            out bool missingAlbedoOnCustomShader)
         {
             didClone = false;
+            missingAlbedoOnCustomShader = false;
             if (orig == null || targetShader == null) return null;
 
-            Texture albedo = GetFirstTex(orig, "_MainTex", "_BaseMap", "_Albedo", "_Diffuse");
+            Texture2D albedo = GetFirstTexWithPropName(orig, out string albedoProp,
+                "_MainTex", "_BaseMap", "_BaseColorMap", "_Albedo", "_AlbedoMap",
+                "_Diffuse", "_DiffuseMap", "_ColorMap", "_Tex");
+            bool hasOtherTex = false;
+            if (albedo == null)
+            {
+                albedo = FindFallbackAlbedoTexture(orig, out albedoProp, out hasOtherTex);
+            }
+            if (albedo == null && hasOtherTex && orig.shader != null && !IsBuiltinStandardLikeShader(orig.shader.name))
+            {
+                missingAlbedoOnCustomShader = true;
+            }
+
             Vector2 texScale = Vector2.one;
             Vector2 texOffset = Vector2.zero;
-            if (orig.HasProperty("_MainTex"))
+            if (!string.IsNullOrEmpty(albedoProp) && orig.HasProperty(albedoProp))
+            {
+                texScale = orig.GetTextureScale(albedoProp);
+                texOffset = orig.GetTextureOffset(albedoProp);
+            }
+            else if (orig.HasProperty("_MainTex"))
             {
                 texScale = orig.GetTextureScale("_MainTex");
                 texOffset = orig.GetTextureOffset("_MainTex");
@@ -3141,12 +4040,23 @@ namespace VRCSnow.Editor
                 texOffset = orig.GetTextureOffset("_BaseMap");
             }
 
-            Color tint = Color.white;
-            if (orig.HasProperty("_Color")) tint = orig.GetColor("_Color");
-            else if (orig.HasProperty("_BaseColor")) tint = orig.GetColor("_BaseColor");
-            else if (orig.HasProperty("_TintColor")) tint = orig.GetColor("_TintColor");
+            Color tint = ExtractSafeTintColor(orig, albedoProp, albedo, preset);
 
-            Texture normalTex = GetFirstTex(orig, "_BumpMap", "_NormalMap", "_MainNormalMap");
+            Texture2D normalTex = GetFirstTexWithPropName(orig, out string normalProp,
+                "_BumpMap", "_NormalMap", "_MainNormalMap", "_Normal");
+            Vector2 normScale = texScale;
+            Vector2 normOffset = texOffset;
+            if (!string.IsNullOrEmpty(normalProp) && orig.HasProperty(normalProp))
+            {
+                Vector2 rawNS = orig.GetTextureScale(normalProp);
+                Vector2 rawNO = orig.GetTextureOffset(normalProp);
+                // Preserve explicit normal ST if customized; otherwise inherit albedo ST (Standard shaders only set _MainTex_ST!)
+                if ((rawNS - Vector2.one).sqrMagnitude > 1e-6f || rawNO.sqrMagnitude > 1e-6f)
+                {
+                    normScale = rawNS;
+                    normOffset = rawNO;
+                }
+            }
             float bumpScale = orig.HasProperty("_BumpScale") ? orig.GetFloat("_BumpScale")
                             : (orig.HasProperty("_NormalScale") ? orig.GetFloat("_NormalScale")
                             : (orig.HasProperty("_BumpMapScale") ? orig.GetFloat("_BumpMapScale") : 1.0f));
@@ -3178,19 +4088,42 @@ namespace VRCSnow.Editor
             }
             else
             {
+                VRCSnowMaterialBackupStore.RecordMaterialShaderBeforeInPlaceUpgrade(orig);
                 Undo.RecordObject(orig, "Convert Material to VRCSnow");
                 orig.shader = targetShader;
                 dst = orig;
             }
 
-            if (albedo != null && dst.HasProperty("_MainTex")) dst.SetTexture("_MainTex", albedo);
             if (dst.HasProperty("_MainTex"))
             {
+                if (albedo != null)
+                {
+                    dst.SetTexture("_MainTex", albedo);
+                }
+                else
+                {
+                    // Guard in-place shader swap against stale non-2D texture (Cube/3D/2DArray) bound to _MainTex
+                    Texture existingMain = dst.GetTexture("_MainTex");
+                    if (existingMain != null && !(existingMain is Texture2D)) dst.SetTexture("_MainTex", null);
+                }
                 dst.SetTextureScale("_MainTex", texScale);
                 dst.SetTextureOffset("_MainTex", texOffset);
             }
             if (dst.HasProperty("_Color")) dst.SetColor("_Color", tint);
-            if (normalTex != null && dst.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", normalTex);
+            if (dst.HasProperty("_BumpMap"))
+            {
+                if (normalTex != null)
+                {
+                    dst.SetTexture("_BumpMap", normalTex);
+                }
+                else
+                {
+                    Texture existingBump = dst.GetTexture("_BumpMap");
+                    if (existingBump != null && !(existingBump is Texture2D)) dst.SetTexture("_BumpMap", null);
+                }
+                dst.SetTextureScale("_BumpMap", normScale);
+                dst.SetTextureOffset("_BumpMap", normOffset);
+            }
             if (dst.HasProperty("_BumpScale")) dst.SetFloat("_BumpScale", bumpScale);
             if (dst.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", Mathf.Clamp01(gloss));
             if (dst.HasProperty("_Metallic")) dst.SetFloat("_Metallic", Mathf.Clamp01(metallic));
@@ -3238,14 +4171,22 @@ namespace VRCSnow.Editor
             }
         }
 
-        private static Texture GetFirstTex(Material m, params string[] names)
+        private static Texture2D GetFirstTexWithPropName(Material m, out string matchedName, params string[] names)
         {
+            matchedName = null;
+            if (m == null || m.shader == null) return null;
+            Shader sh = m.shader;
             for (int i = 0; i < names.Length; i++)
             {
-                if (m.HasProperty(names[i]))
+                int propIdx = sh.FindPropertyIndex(names[i]);
+                if (propIdx < 0) continue;
+                if (sh.GetPropertyType(propIdx) != ShaderPropertyType.Texture) continue;
+                if (sh.GetPropertyTextureDimension(propIdx) != TextureDimension.Tex2D) continue;
+                Texture t = m.GetTexture(names[i]);
+                if (t is Texture2D tex2D)
                 {
-                    Texture t = m.GetTexture(names[i]);
-                    if (t != null) return t;
+                    matchedName = names[i];
+                    return tex2D;
                 }
             }
             return null;

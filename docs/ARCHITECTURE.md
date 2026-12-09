@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.3 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.2.4 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 
@@ -35,7 +35,7 @@
 | `VRCSnow/Atmosphere/VolumetricSnowFog` | `VRCSnow_VolumetricSnowFog.shader` | 64² spectral blue-noise 3D Raymarch snow mist + single-tap slope-following ground spindrift (wide `2.2~4.5m` slope tolerance) + analytical far fog + indoor `<6.5m` early-out + zero-dependency **VRCLV v2/v3** local tinting (`_LocalLightTintStrength`) + **Pass 2 `ForwardAdd`** closed-form analytical `atan` Point Light halos (0 loop, 0 banding) & 10-step volumetric Spot Light god-ray cones |
 | `VRCSnow/Atmosphere/DriftingSnow` | `VRCSnow_DriftingSnow.shader` | Optional legacy billboard ground spindrift (OFF by default; falls back safely when roof occlusion is off) |
 | `VRCSnow/Surface/LitSnowSurface` | `VRCSnow_SnowSurface.shader` | Standard PBR world snow: Triplanar, windward buildup, crevice-first fill, snow velvet, Chermain (2020) glint BRDF, optional vertex footprint sink & `UNITY_PASS_META` guard |
-| `VRCSnow/Overlay/SnowAccumOverlay` | `VRCSnow_SnowOverlay.shader` | Non-destructive transparent snow overlay (`Queue=Transparent-50`, `Layer 1`, `Offset -1, -1`) preserving `lilToon` / `Poiyomi` / custom shaders; supports SH + sun + `VERTEXLIGHT_ON` 4-point lights + lightweight `ForwardAdd`, Chermain glints, footprints & roof/blocker/mask-zone occlusion |
+| `VRCSnow/Overlay/SnowAccumOverlay` | `VRCSnow_SnowOverlay.shader` | Non-destructive 3-pass snow overlay (`Queue=AlphaTest+40` / `2490`, `Layer 1`, `Offset -2,-2` / `-2,-3`) preserving `lilToon` / `Poiyomi` / custom shaders: Pass 1 `ForwardBase` receives real-time `SHADOWS_SCREEN` directional shadows + SH/VRCLV + `#pragma multi_compile_fragment _ VERTEXLIGHT_ON` 4-point lights + explicit `SampleGrad` soft pillow relief & Chermain glints; Pass 2 `Always` 4×4 ordered Bayer dithered depth-seal prevents base `ForwardAdd` 2× double-lighting & buried-texture bleed-through while conserving `(1-α)*Base + α*Snow` energy across feathered edges; Pass 3 `ForwardAdd` adds full normal-mapped real-time Point/Spot light relief |
 | `VRCSnow/Surface/LitSnowTessellated` | `VRCSnow_InteractiveSnowBed.shader` | DX11 adaptive footprint tessellation + 0~1.0m deep physical snow blanket with finite-difference slope normals & `UNITY_PASS_META` guard |
 | `VRCSnow/Terrain/LitSnowTerrain` | `VRCSnow_TerrainSnowSurface.shader` | 4-splat Unity Terrain snow sharing `_Splat0` & `_SnowMaskTex` samplers (**6 / 16 explicit D3D11 samplers** — safe under Lightmap + Shadowmask + Realtime GI), `addshadow` & 1m deep snow lofting |
 | `VRCSnow/Foliage/LitSnowFoliage` | `VRCSnow_SnowFoliage.shader` | Double-sided cutout foliage with snow-weight branch droop, smooth wind sway, top snow cap & `UNITY_PASS_META` guard |

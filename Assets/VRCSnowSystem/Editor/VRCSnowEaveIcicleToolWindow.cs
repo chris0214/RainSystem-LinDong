@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -72,7 +73,7 @@ namespace VRCSnow.Editor
         [SerializeField] private bool _flipOutwardNormal = false;
         [SerializeField] private bool _allowSlopedEave = true;
         [SerializeField] private int _randomSeed = 2026153;
-        private Transform _parentTransform;
+        [SerializeField] private Transform _parentTransform;
         [SerializeField] private Material _customIcicleMaterial;
 
         private static int SolidRaycastMask => ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
@@ -103,8 +104,8 @@ namespace VRCSnow.Editor
             Vector3 chordMid = (_pointA + _pointB) * 0.5f;
             Vector3 delta = newMid - chordMid;
             Vector3 outDir = ComputeTwoPointOutDir();
-            _arcVerticalArch = Mathf.Clamp(delta.y, -4.0f, 4.0f);
-            _arcHorizontalBulge = Mathf.Clamp(Vector3.Dot(new Vector3(delta.x, 0f, delta.z), outDir), -8.0f, 8.0f);
+            _arcVerticalArch = Mathf.Clamp(delta.y, -8.0f, 8.0f);
+            _arcHorizontalBulge = Mathf.Clamp(Vector3.Dot(new Vector3(delta.x, 0f, delta.z), outDir), -16.0f, 16.0f);
         }
 
         private Vector3 GetSplinePointClamped(int idx)
@@ -543,13 +544,14 @@ namespace VRCSnow.Editor
             }
         }
 
-        public void DrawGUI()
+        public void DrawGUI(UnityEngine.Object undoTarget = null)
         {
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.PrefixLabel(new GUIContent("屋檐形状", "两点弧线适合直线、斜檐或中式飞檐翘角；多点曲线适合 L 形折线、八角亭或整圈屋檐。"));
             int nextMode = GUILayout.Toolbar((int)_curveMode, ModeItems, GUILayout.Height(21f));
             if (nextMode != (int)_curveMode)
             {
+                if (undoTarget != null) Undo.RecordObject(undoTarget, "Switch Eave Icicle Mode");
                 _pickModeActive = false;
                 if (nextMode == (int)CurveMode.MultiPointSpline && _splinePoints.Count < 3)
                 {
@@ -566,26 +568,36 @@ namespace VRCSnow.Editor
 
             EditorGUILayout.Space(3f);
 
+            if (Application.isPlaying && _pickModeActive)
+            {
+                _pickModeActive = false;
+            }
+
             EditorGUILayout.BeginHorizontal();
             string pickLabel = _curveMode == CurveMode.TwoPointArc
                 ? (_pickModeActive ? "正在点选 A → B（点击退出）" : "在场景中点选 A → B")
                 : (_pickModeActive ? "点选中（右键/Esc 结束）" : "在场景中连续点选屋檐");
-            bool nextPick = GUILayout.Toggle(_pickModeActive, pickLabel, EditorStyles.miniButtonLeft, GUILayout.Height(24f));
-            if (nextPick != _pickModeActive)
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                _pickModeActive = nextPick;
-                if (_pickModeActive)
+                bool nextPick = GUILayout.Toggle(_pickModeActive, pickLabel, EditorStyles.miniButtonLeft, GUILayout.Height(24f));
+                if (nextPick != _pickModeActive)
                 {
-                    _hasPointA = false;
-                    _showPreviewGizmo = true;
+                    _pickModeActive = nextPick;
+                    if (_pickModeActive)
+                    {
+                        _hasPointA = false;
+                        if (!_showPreviewGizmo && undoTarget != null) Undo.RecordObject(undoTarget, "Toggle Eave Icicle Preview");
+                        _showPreviewGizmo = true;
+                    }
+                    SceneView.RepaintAll();
+                    GUIUtility.ExitGUI();
                 }
-                SceneView.RepaintAll();
-                GUIUtility.ExitGUI();
             }
 
             bool nextPreview = GUILayout.Toggle(_showPreviewGizmo, "预览线", EditorStyles.miniButtonRight, GUILayout.Width(58f), GUILayout.Height(24f));
             if (nextPreview != _showPreviewGizmo)
             {
+                if (undoTarget != null) Undo.RecordObject(undoTarget, "Toggle Eave Icicle Preview");
                 _showPreviewGizmo = nextPreview;
                 SceneView.RepaintAll();
             }
@@ -603,40 +615,56 @@ namespace VRCSnow.Editor
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
             EditorGUI.BeginChangeCheck();
+            Vector3 nextA = _pointA;
+            Vector3 nextB = _pointB;
+            float nextArch = _arcVerticalArch;
+            float nextBulge = _arcHorizontalBulge;
+            bool nextSloped = _allowSlopedEave;
+            bool nextSmooth = _smoothSpline;
+            bool nextClosed = _closedLoop;
             if (_curveMode == CurveMode.TwoPointArc)
             {
-                _pointA = EditorGUILayout.Vector3Field("起点 A", _pointA);
-                _pointB = EditorGUILayout.Vector3Field("终点 B", _pointB);
-                _arcVerticalArch = VRCSnowEditorUI.DrawSoftSlider("竖向拱度 (m)", _arcVerticalArch, -4.0f, 4.0f, -8.0f, 8.0f);
-                _arcHorizontalBulge = VRCSnowEditorUI.DrawSoftSlider("水平弧度 (m)", _arcHorizontalBulge, -8.0f, 8.0f, -16.0f, 16.0f);
-                _allowSlopedEave = EditorGUILayout.Toggle("允许斜屋檐高差", _allowSlopedEave);
+                nextA = EditorGUILayout.Vector3Field("起点 A", _pointA);
+                nextB = EditorGUILayout.Vector3Field("终点 B", _pointB);
+                nextArch = VRCSnowEditorUI.DrawSoftSlider("竖向拱度 (m)", _arcVerticalArch, -4.0f, 4.0f, -8.0f, 8.0f);
+                nextBulge = VRCSnowEditorUI.DrawSoftSlider("水平弧度 (m)", _arcHorizontalBulge, -8.0f, 8.0f, -16.0f, 16.0f);
+                nextSloped = EditorGUILayout.Toggle(new GUIContent("允许斜屋檐高差", "在 Scene 视口点选终点 B 时保留真实高度差；关闭则自动与起点 A 齐平。"), _allowSlopedEave);
             }
             else
             {
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("删末点", EditorStyles.miniButtonLeft) && _splinePoints.Count > 0)
+                using (new EditorGUI.DisabledScope(_splinePoints.Count == 0))
                 {
-                    _splinePoints.RemoveAt(_splinePoints.Count - 1);
-                    SceneView.RepaintAll();
+                    if (GUILayout.Button("删末点", EditorStyles.miniButtonLeft) && _splinePoints.Count > 0)
+                    {
+                        if (undoTarget != null) Undo.RecordObject(undoTarget, "Remove Icicle Eave Point");
+                        _splinePoints.RemoveAt(_splinePoints.Count - 1);
+                        SceneView.RepaintAll();
+                    }
                 }
                 if (GUILayout.Button("清空重画", EditorStyles.miniButtonMid))
                 {
+                    if (undoTarget != null) Undo.RecordObject(undoTarget, "Clear Icicle Eave Points");
                     _splinePoints.Clear();
-                    _pickModeActive = true;
+                    if (!Application.isPlaying) _pickModeActive = true;
                     _showPreviewGizmo = true;
                     SceneView.RepaintAll();
                     GUIUtility.ExitGUI();
                 }
-                if (GUILayout.Button("反转顺序", EditorStyles.miniButtonRight) && _splinePoints.Count >= 2)
+                using (new EditorGUI.DisabledScope(_splinePoints.Count < 2))
                 {
-                    _splinePoints.Reverse();
-                    SceneView.RepaintAll();
+                    if (GUILayout.Button("反转顺序", EditorStyles.miniButtonRight) && _splinePoints.Count >= 2)
+                    {
+                        if (undoTarget != null) Undo.RecordObject(undoTarget, "Reverse Icicle Eave Points");
+                        _splinePoints.Reverse();
+                        SceneView.RepaintAll();
+                    }
                 }
                 EditorGUILayout.EndHorizontal();
-                _smoothSpline = EditorGUILayout.Toggle("平滑曲线", _smoothSpline);
+                nextSmooth = EditorGUILayout.Toggle("平滑曲线", _smoothSpline);
                 using (new EditorGUI.DisabledScope(_splinePoints.Count < 3))
                 {
-                    _closedLoop = EditorGUILayout.Toggle("闭合环形", _closedLoop);
+                    nextClosed = EditorGUILayout.Toggle("闭合环形", _closedLoop);
                 }
             }
 
@@ -646,26 +674,44 @@ namespace VRCSnow.Editor
 
             VRCSnowEditorUI.DrawDivider();
 
-            _density = EditorGUILayout.Slider("冰凌密度", _density, 0.35f, 1.50f);
-            _lengthScale = EditorGUILayout.Slider("整体长度", _lengthScale, 0.45f, 1.85f);
-            _lengthRandomness = EditorGUILayout.Slider("长短随机", _lengthRandomness, 0.0f, 0.68f);
-            _cornerWeight = EditorGUILayout.Slider("檐角加重", _cornerWeight, 0.0f, 1.0f);
-            _gapChance = EditorGUILayout.Slider("留白空隙", _gapChance, 0.0f, 0.55f);
-            _eaveOutwardOffset = EditorGUILayout.Slider("外推偏移 (m)", _eaveOutwardOffset, -0.15f, 0.30f);
-            _flipOutwardNormal = EditorGUILayout.Toggle("翻转朝向", _flipOutwardNormal);
+            float nextDensity = EditorGUILayout.Slider("冰凌密度", _density, 0.35f, 1.50f);
+            float nextLenScale = EditorGUILayout.Slider("整体长度", _lengthScale, 0.45f, 1.85f);
+            float nextLenRand = EditorGUILayout.Slider("长短随机", _lengthRandomness, 0.0f, 0.68f);
+            float nextCorner = EditorGUILayout.Slider("檐角加重", _cornerWeight, 0.0f, 1.0f);
+            float nextGap = EditorGUILayout.Slider("留白空隙", _gapChance, 0.0f, 0.55f);
+            float nextOutOff = EditorGUILayout.Slider("外推偏移 (m)", _eaveOutwardOffset, -0.15f, 0.30f);
+            bool nextFlip = EditorGUILayout.Toggle("翻转朝向", _flipOutwardNormal);
 
             EditorGUILayout.BeginHorizontal();
-            _randomSeed = EditorGUILayout.IntField("随机种子", _randomSeed);
+            int nextSeed = EditorGUILayout.IntField("随机种子", _randomSeed);
             if (GUILayout.Button("换一批", EditorStyles.miniButton, GUILayout.Width(60f)))
             {
-                _randomSeed = UnityEngine.Random.Range(10000, 999999);
+                nextSeed = UnityEngine.Random.Range(10000, 999999);
+                GUI.changed = true;
             }
             EditorGUILayout.EndHorizontal();
 
-            _parentTransform = (Transform)EditorGUILayout.ObjectField("父物体 (可选)", _parentTransform, typeof(Transform), true);
+            Transform nextParent = (Transform)EditorGUILayout.ObjectField("父物体 (可选)", _parentTransform, typeof(Transform), true);
 
             if (EditorGUI.EndChangeCheck())
             {
+                if (undoTarget != null) Undo.RecordObject(undoTarget, "Edit Eave Icicle Tool");
+                _pointA = nextA;
+                _pointB = nextB;
+                _arcVerticalArch = nextArch;
+                _arcHorizontalBulge = nextBulge;
+                _allowSlopedEave = nextSloped;
+                _smoothSpline = nextSmooth;
+                _closedLoop = nextClosed;
+                _density = nextDensity;
+                _lengthScale = nextLenScale;
+                _lengthRandomness = nextLenRand;
+                _cornerWeight = nextCorner;
+                _gapChance = nextGap;
+                _eaveOutwardOffset = nextOutOff;
+                _flipOutwardNormal = nextFlip;
+                _randomSeed = nextSeed;
+                _parentTransform = nextParent;
                 SceneView.RepaintAll();
             }
 
@@ -681,16 +727,16 @@ namespace VRCSnow.Editor
                 }
             }
 
-            DrawIcicleAppearanceSection();
+            DrawIcicleAppearanceSection(undoTarget);
         }
 
-        private void DrawIcicleAppearanceSection()
+        private void DrawIcicleAppearanceSection(UnityEngine.Object undoTarget)
         {
             Material defaultMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
             Material activeMat = _customIcicleMaterial != null ? _customIcicleMaterial : defaultMat;
             if (activeMat == null) return;
 
-            if (!VRCSnowEditorUI.DrawSectionHeader("PanelIcicleColor", "冰凌外观与配色", true))
+            if (!VRCSnowEditorUI.DrawSectionHeader("PanelIcicleColor", "冰凌外观与配色", false))
             {
                 return;
             }
@@ -704,11 +750,13 @@ namespace VRCSnow.Editor
                 _customIcicleMaterial, typeof(Material), false);
             if (nextCustom != _customIcicleMaterial)
             {
+                if (undoTarget != null) Undo.RecordObject(undoTarget, "Change Custom Icicle Material");
                 _customIcicleMaterial = nextCustom;
                 GUIUtility.ExitGUI();
             }
             if (hadCustomMat && GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(44f)))
             {
+                if (undoTarget != null) Undo.RecordObject(undoTarget, "Reset Custom Icicle Material");
                 _customIcicleMaterial = null;
                 GUIUtility.ExitGUI();
             }
@@ -718,7 +766,7 @@ namespace VRCSnow.Editor
             bool isDefaultShared = (_customIcicleMaterial == null || _customIcicleMaterial == defaultMat);
             if (!isIcicleShader)
             {
-                EditorGUILayout.LabelField("所选材质不是冰凌 Shader (VRCSnow/Props/RefractiveIcicle)，已禁用调参以防误改。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
+                EditorGUILayout.LabelField("所选材质不是专用冰凌材质，已禁用调参以防误改。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
             }
             else
             {
@@ -746,12 +794,15 @@ namespace VRCSnow.Editor
                     Material cloned = CloneCustomIcicleMaterial(activeMat);
                     if (cloned != null)
                     {
+                        if (undoTarget != null) Undo.RecordObject(undoTarget, "Clone Custom Icicle Material");
                         _customIcicleMaterial = cloned;
                         if (selIcicleRenderer != null)
                         {
                             Undo.RecordObject(selIcicleRenderer, "Assign Custom Icicle Material");
                             selIcicleRenderer.sharedMaterial = cloned;
                             EditorUtility.SetDirty(selIcicleRenderer);
+                            PrefabUtility.RecordPrefabInstancePropertyModifications(selIcicleRenderer);
+                            if (selIcicleRenderer.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(selIcicleRenderer.gameObject.scene);
                         }
                         SceneView.RepaintAll();
                         GUIUtility.ExitGUI();
@@ -760,20 +811,23 @@ namespace VRCSnow.Editor
             }
             using (new EditorGUI.DisabledScope(selIcicleRenderer == null))
             {
-                if (GUILayout.Button("吸取选中", EditorStyles.miniButtonMid))
+                if (GUILayout.Button(new GUIContent("吸取选中", "在场景中选中冰凌物体后可吸取其材质进行编辑。"), EditorStyles.miniButtonMid))
                 {
-                    _customIcicleMaterial = selIcicleRenderer.sharedMaterial;
-                    activeMat = _customIcicleMaterial;
+                    if (undoTarget != null) Undo.RecordObject(undoTarget, "Pick Selected Icicle Material");
+                    Material picked = selIcicleRenderer.sharedMaterial;
+                    _customIcicleMaterial = (picked == defaultMat) ? null : picked;
                     GUIUtility.ExitGUI();
                 }
             }
-            using (new EditorGUI.DisabledScope(selIcicleRenderer == null || !isIcicleShader))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || selIcicleRenderer == null || !isIcicleShader))
             {
-                if (GUILayout.Button("赋给选中", EditorStyles.miniButtonRight))
+                if (GUILayout.Button(new GUIContent("赋给选中", "将当前冰凌材质赋给场景中选中的冰凌物体。"), EditorStyles.miniButtonRight))
                 {
                     Undo.RecordObject(selIcicleRenderer, "Apply Icicle Material");
                     selIcicleRenderer.sharedMaterial = activeMat;
                     EditorUtility.SetDirty(selIcicleRenderer);
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(selIcicleRenderer);
+                    if (selIcicleRenderer.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(selIcicleRenderer.gameObject.scene);
                     SceneView.RepaintAll();
                 }
             }
@@ -871,7 +925,7 @@ namespace VRCSnow.Editor
 
         private static Material CloneCustomIcicleMaterial(Material source)
         {
-            if (source == null) return null;
+            if (Application.isPlaying || source == null) return null;
             string outDir = VRCSnowAssetBuilder.MatDir + "/Converted";
             EnsureAssetFolder(outDir);
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(outDir + "/M_VRCSnow_Icicle_Custom.mat");
@@ -888,6 +942,7 @@ namespace VRCSnow.Editor
 
         public void OnSceneGUI(SceneView sv, EditorWindow hostWindow)
         {
+            if (Application.isPlaying && _pickModeActive) _pickModeActive = false;
             if (!_pickModeActive && !_showPreviewGizmo) return;
 
             Event e = Event.current;
@@ -1031,7 +1086,15 @@ namespace VRCSnow.Editor
 
         private void GenerateEaveIcicles(List<EaveSample> samples)
         {
-            Material matIcicle = _customIcicleMaterial != null
+            if (Application.isPlaying) return;
+            bool customValid = _customIcicleMaterial != null
+                && _customIcicleMaterial.shader != null
+                && _customIcicleMaterial.shader.name == "VRCSnow/Props/RefractiveIcicle";
+            if (_customIcicleMaterial != null && !customValid)
+            {
+                Debug.LogWarning($"[VRCSnow] Selected custom material '{_customIcicleMaterial.name}' does not use VRCSnow/Props/RefractiveIcicle; falling back to default M_VRCSnow_RefractiveIcicle.mat.");
+            }
+            Material matIcicle = customValid
                 ? _customIcicleMaterial
                 : AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
             if (matIcicle == null)
@@ -1055,7 +1118,11 @@ namespace VRCSnow.Editor
                 samples, rootPos, _eaveOutwardOffset, isClosed,
                 _density, _lengthScale, _lengthRandomness, _cornerWeight, _gapChance, _randomSeed, meshPath);
 
-            if (mesh == null) return;
+            if (mesh == null)
+            {
+                EditorUtility.DisplayDialog("VRCSnow 冰凌生成失败", "缺少屋檐冰凌基础模型文件（Assets/VRCSnowSystem/Models/SM_VRCSnow_Icicle*.obj），请检查插件是否完整导入。", "确定");
+                return;
+            }
 
             string uniqueName = Path.GetFileNameWithoutExtension(meshPath);
             GameObject go = new GameObject($"VRCSnow_EaveIcicles_{totalArc:F1}m_{uniqueName}");

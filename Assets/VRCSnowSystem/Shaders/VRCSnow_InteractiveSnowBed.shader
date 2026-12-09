@@ -2,7 +2,7 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
 {
     Properties
     {
-        _Color ("Base Color", Color) = (0.79, 0.82, 0.87, 1.0)
+        _Color ("Base Color", Color) = (0.81, 0.84, 0.89, 1.0)
         _MainTex ("Albedo (RGB)", 2D) = "white" {}
         [Normal] _BumpMap ("Surface Normal Map", 2D) = "bump" {}
         _BumpScale ("Surface Normal Scale", Range(0.0, 2.0)) = 0.8
@@ -14,28 +14,28 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
         [NoScaleOffset] [Normal] _SnowPowderNormalTex ("Fine Sugar-Powder Micro-Normal", 2D) = "bump" {}
         [NoScaleOffset] _SnowGlintDictTex ("Chermain 2020 Glint BRDF Dictionary", 2D) = "gray" {}
 
-        [Toggle] _UseLocalUV ("Moving Object Mode (Lock Snow to Mesh UV)", Float) = 0.0
-        [Toggle] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseLocalUV ("Moving Object Mode (Lock Snow to Mesh UV)", Float) = 0.0
+        [ToggleUI] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
 
         _SnowScale ("World Snow Pattern Scale", Range(0.02, 0.6)) = 0.16
         _SnowCoverage ("Snow Coverage Multiplier", Range(0.0, 2.0)) = 2.0
         _SnowThickness ("Snow Blanket Thickness", Range(0.0, 2.0)) = 1.0
-        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.4, 0.95)) = -0.25
+        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.5, 0.95)) = -0.25
         _SlopeFalloff ("Slope Blend Softness", Range(0.04, 0.8)) = 0.25
         _WindBuildupMul ("Windward Side Snow Buildup", Range(0.0, 1.5)) = 0.85
-        _TransitionSharpness ("Snow Edge Transition Sharpness", Range(1.0, 14.0)) = 5.4
+        _TransitionSharpness ("Snow Edge Transition Sharpness", Range(1.0, 14.0)) = 3.0
         _BreakupIntensity ("Noise Breakup Intensity", Range(0.0, 1.2)) = 0.18
         _CreviceFill ("Crevice-First Groove Fill", Range(0.0, 1.0)) = 0.20
         _HeightOffset ("Snow Height Bias (Z Offset)", Range(-0.5, 0.5)) = 0.0
 
-        _SnowColor ("Fresh Snow Albedo", Color) = (0.84, 0.87, 0.91, 1.0)
-        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.56, 0.63, 0.74, 1.0)
+        _SnowColor ("Fresh Snow Albedo", Color) = (0.91, 0.93, 0.96, 1.0)
+        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.58, 0.65, 0.76, 1.0)
         _SnowSmoothness ("Snow Surface Smoothness", Range(0.04, 0.75)) = 0.14
-        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 0.92
+        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 1.15
         _PowderNormalScale ("Close-Up Sugar-Powder Micro-Grain", Range(0.0, 1.5)) = 0.72
         _SnowFlatten ("Underlying Bump Flattening", Range(0.0, 1.0)) = 0.82
-        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.30
-        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.52
+        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.34
+        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.50
 
         _GlimmerIntensity ("VR Pinpoint Ice Crystal Glimmer", Range(0.0, 2.5)) = 0.36
         _GlimmerDensity ("Ice Crystal Grain Density", Range(50.0, 240.0)) = 135.0
@@ -46,12 +46,12 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
         _FootprintRimHeight ("3D Displaced Snow Rim Lift (m)", Range(0.0, 0.25)) = 0.028
 
         _DeepSnowLiftMul ("Deep Snow 1m Lift Multiplier", Range(0.0, 1.25)) = 0.72
-        [Toggle] _HideBelowGround ("Sink Indoors Beneath Floor (1m Blanket Mode)", Float) = 0.0
+        [ToggleUI] _HideBelowGround ("Sink Indoors Beneath Floor (1m Blanket Mode)", Float) = 0.0
 
         _TessFactor ("DX11 Adaptive Footprint Tessellation (1..8x)", Range(1.0, 8.0)) = 5.5
         _TessMaxDist ("Tessellation Active Distance (m)", Range(4.0, 18.0)) = 9.5
 
-        _FallbackSnow ("Preview Snow Accumulation", Range(0.0, 1.0)) = 0.85
+        _FallbackSnow ("Preview Snow Accumulation", Range(0.0, 1.0)) = 0.82
     }
 
     SubShader
@@ -62,6 +62,7 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow vertex:vert tessellate:tessFootprint
         #pragma target 4.6
+        #pragma multi_compile_fragment _ VERTEXLIGHT_ON
 
         #include "Tessellation.cginc"
         #include "Includes/VRCSnow_SurfaceAccumulation.cginc"
@@ -132,8 +133,9 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
                 return 1.0;
             }
 
+            // Measure distance from _UdonVRCSnow_TrailOrigin (player center) so ShadowCaster, Left Eye & Right Eye share 100% identical tessellation!
             float3 wp = mul(unity_ObjectToWorld, localVert).xyz;
-            float dist = distance(wp, _WorldSpaceCameraPos.xyz);
+            float dist = distance(wp.xz, _UdonVRCSnow_TrailOrigin.xz);
             if (dist >= _TessMaxDist)
             {
                 return 1.0;
@@ -171,6 +173,13 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
 
         void vert(inout appdata_full v)
         {
+            // Synthesize safe fallback tangent on meshes lacking vertex tangents (prevents NaN world normals!)
+            if (dot(v.tangent.xyz, v.tangent.xyz) < 1e-6)
+            {
+                float3 fallbackT = (abs(v.normal.y) < 0.99) ? normalize(cross(float3(0.0, 1.0, 0.0), v.normal)) : float3(1.0, 0.0, 0.0);
+                v.tangent = float4(fallbackT, 1.0);
+            }
+
             float accum = VRCSnow_GetAccumulation(_FallbackSnow);
             float gThick = VRCSnow_GetGlobalThickness(0.75) * _SnowThickness;
             float deepDepth = VRCSnow_GetDeepSnowDepth(0.0) * _DeepSnowLiftMul;
@@ -184,20 +193,18 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
             {
                 // 1.0m Seamless Courtyard Deep-Snow Blanket Mode:
                 // Automatically drops cleanly beneath indoor floors/pavilions/campfires and slopes organically into 1m outdoor snowdrifts!
+                float baseWorldY = mul(unity_ObjectToWorld, float4(v.vertex.x, 0.0, v.vertex.z, 1.0)).y;
                 float slopeMask = (_UseRoofOcclusion > 0.5) ? VRCSnow_SampleDeepSnowSlopeMask(wp) : 1.0;
                 float edgeMask = saturate(v.color.a);
                 float driftWave = 0.86 + 0.08 * sin(wp.x * 0.26 + wp.z * 0.14) + 0.06 * cos(wp.z * 0.32 - wp.x * 0.18);
                 float effAccum = max(accum, saturate(deepDepth * 1.4));
-                float targetY = deepDepth * effAccum * slopeMask * driftWave * edgeMask;
+                float targetH = deepDepth * effAccum * slopeMask * driftWave * edgeMask;
 
-                if (targetY < 0.008)
-                {
-                    v.vertex.y = -0.055;
-                    return;
-                }
+                // Continuous C1 sink ramp into indoor floor (eliminates binary 6-11cm cliff at doorways & blanket borders!)
+                float hideT = 1.0 - smoothstep(0.002, 0.028, targetH);
+                float baseH = lerp(targetH, -0.055, hideT);
 
-                // Bug 5 Fix: Recompute finite-difference 3D snowbank slope normal so 1m drifts around doorways & eaves
-                // catch authentic angled winter sunlight and cool blue slope shadows instead of flat (0,1,0) normals!
+                // Recompute world-space finite-difference 3D snowbank slope normal & blend smoothly to +Y as skirt tucks away
                 float eps = 0.55;
                 float3 wpX = wp + float3(eps, 0.0, 0.0);
                 float3 wpZ = wp + float3(0.0, 0.0, eps);
@@ -207,46 +214,48 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
                 float wZ = 0.86 + 0.08 * sin(wpZ.x * 0.26 + wpZ.z * 0.14) + 0.06 * cos(wpZ.z * 0.32 - wpZ.x * 0.18);
                 float yX = deepDepth * effAccum * sX * wX * edgeMask;
                 float yZ = deepDepth * effAccum * sZ * wZ * edgeMask;
-                float dYdX = clamp((yX - targetY) / eps, -1.2, 1.2);
-                float dYdZ = clamp((yZ - targetY) / eps, -1.2, 1.2);
-                v.normal = normalize(float3(-dYdX, 1.0, -dYdZ));
+                float dYdX = clamp((yX - targetH) / eps, -1.2, 1.2) * (1.0 - hideT);
+                float dYdZ = clamp((yZ - targetH) / eps, -1.2, 1.2) * (1.0 - hideT);
+                float3 worldSlopeN = normalize(float3(-dYdX, 1.0, -dYdZ));
+                v.normal = normalize(mul(worldSlopeN, (float3x3)unity_ObjectToWorld));
 
-                v.vertex.y = targetY;
-
-                if (_FootprintStrength > 0.01 && effAccum > 0.04)
+                float finalH = baseH;
+                float skirtFpGate = smoothstep(0.008, 0.045, targetH);
+                if (_FootprintStrength > 0.01 && effAccum > 0.04 && skirtFpGate > 0.001)
                 {
                     float pit, rim;
                     VRCSnow_SampleFootprintVertexDisp(wp, pit, rim);
-                    // Mode 0 (Wade-Through): carve dramatic knee/waist-deep trench (up to 0.88m!) + pushed snow berms!
-                    // Mode 1 (Walk-On-Top): crisp 22..26cm plush boot craters on top of the 1m snowpack!
-                    float wadeSink = max(_FootprintSinkDepth, min(targetY * 0.88, 0.92));
-                    float wadeRim  = max(_FootprintRimHeight, min(targetY * 0.22, 0.19));
+                    float wadeSink = max(_FootprintSinkDepth, min(targetH * 0.88, 0.92));
+                    float wadeRim  = max(_FootprintRimHeight, min(targetH * 0.22, 0.19));
                     float topSink  = lerp(_FootprintSinkDepth, 0.25, saturate(deepDepth));
                     float topRim   = lerp(_FootprintRimHeight, 0.065, saturate(deepDepth));
                     float effSink  = lerp(wadeSink, topSink, walkMode);
                     float effRim   = lerp(wadeRim, topRim, walkMode);
 
-                    float dispY = (rim * effRim - pit * effSink) * effAccum * upW * saturate(_FootprintStrength);
+                    float dispY = (rim * effRim - pit * effSink) * effAccum * upW * saturate(_FootprintStrength) * skirtFpGate;
                     if (abs(dispY) > 1e-4)
                     {
-                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, dispY, 0.0));
-                        v.vertex.y = max(0.022, v.vertex.y + objDisp.y);
-                        v.vertex.xz += objDisp.xz;
+                        float floorLimit = min(baseH, 0.022);
+                        finalH = max(floorLimit, baseH + dispY);
                     }
                 }
+                float3 dispWp = float3(wp.x, baseWorldY + finalH, wp.z);
+                v.vertex.xyz = mul(unity_WorldToObject, float4(dispWp, 1.0)).xyz;
                 return;
             }
 
             if (accum > 0.02 || deepDepth > 0.01)
             {
                 float effAccum = max(accum, saturate(deepDepth * 1.2));
-                // Scale sculpted snow-bed cushion loft smoothly with Global Snow Thickness + 1m Deep Snow Depth!
+                // Scale sculpted snow-bed cushion loft smoothly in consistent world-height units!
                 float bedLoft = lerp(0.55, 1.55, saturate(gThick * 0.65));
-                float origY = v.vertex.y;
+                float baseWorldY = mul(unity_ObjectToWorld, float4(v.vertex.x, 0.0, v.vertex.z, 1.0)).y;
+                float curWorldH = wp.y - baseWorldY;
                 float slopeMask = (_UseRoofOcclusion > 0.5 && deepDepth > 0.01) ? VRCSnow_SampleDeepSnowSlopeMask(wp) : 1.0;
-                if (origY > 0.028)
+                float newWorldH = curWorldH;
+                if (curWorldH > 0.028)
                 {
-                    v.vertex.y = 0.028 + (origY - 0.028) * lerp(1.0, bedLoft, effAccum) + deepDepth * effAccum * slopeMask * smoothstep(0.028, 0.12, origY);
+                    newWorldH = 0.028 + (curWorldH - 0.028) * lerp(1.0, bedLoft, effAccum) + deepDepth * effAccum * slopeMask * smoothstep(0.028, 0.12, curWorldH);
                 }
 
                 if (_FootprintStrength > 0.01 && effAccum > 0.04)
@@ -255,21 +264,24 @@ Shader "VRCSnow/Surface/LitSnowTessellated"
                     VRCSnow_SampleFootprintVertexDisp(wp, pit, rim);
                     float thickSinkMul = lerp(0.55, 1.35, saturate(gThick * 0.65));
                     float baseSink = _FootprintSinkDepth * thickSinkMul;
-                    float wadeSink = max(baseSink, min(v.vertex.y * 0.86, 0.90));
+                    float wadeSink = max(baseSink, min(newWorldH * 0.86, 0.90));
                     float topSink  = max(baseSink, lerp(baseSink, 0.25, saturate(deepDepth)));
                     float effSink  = (deepDepth > 0.05) ? lerp(wadeSink, topSink, walkMode) : baseSink;
-                    float effRim   = (deepDepth > 0.05) ? lerp(max(_FootprintRimHeight, min(v.vertex.y * 0.20, 0.18)), lerp(_FootprintRimHeight, 0.065, saturate(deepDepth)), walkMode) : _FootprintRimHeight;
+                    float effRim   = (deepDepth > 0.05) ? lerp(max(_FootprintRimHeight, min(newWorldH * 0.20, 0.18)), lerp(_FootprintRimHeight, 0.065, saturate(deepDepth)), walkMode) : _FootprintRimHeight;
 
-                    float dispY = (rim * effRim - pit * effSink) * effAccum * upW * saturate(_FootprintStrength);
+                    // Smooth skirt taper & continuous floor clamp (ZERO 5cm tear AND ZERO floor punch-through on CourtyardSnowBed!)
+                    float bedSkirtGate = smoothstep(0.002, 0.035, newWorldH);
+                    float dispY = (rim * effRim - pit * effSink) * effAccum * upW * saturate(_FootprintStrength) * bedSkirtGate;
                     if (abs(dispY) > 1e-4)
                     {
-                        float curY = v.vertex.y;
-                        float clampedWorldDisp = (curY > 0.05)
-                            ? max(0.024 - curY, dispY)
-                            : clamp(dispY, -effSink, effRim);
-                        float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, clampedWorldDisp, 0.0));
-                        v.vertex.xyz += objDisp;
+                        float minBed = min(newWorldH, 0.024);
+                        newWorldH = max(minBed, newWorldH + clamp(dispY, -effSink, effRim));
                     }
+                }
+                if (abs(newWorldH - curWorldH) > 1e-5)
+                {
+                    float3 dispWp = float3(wp.x, baseWorldY + newWorldH, wp.z);
+                    v.vertex.xyz = mul(unity_WorldToObject, float4(dispWp, 1.0)).xyz;
                 }
             }
         }

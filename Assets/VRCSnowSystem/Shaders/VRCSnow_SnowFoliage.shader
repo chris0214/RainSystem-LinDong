@@ -14,8 +14,8 @@ Shader "VRCSnow/Foliage/LitSnowFoliage"
         _WindFlutterFreq ("Winter Wind Sway Speed", Range(0.4, 5.0)) = 1.65
         _SnowWeightDroop ("Snow Load Branch Sag (m)", Range(0.0, 0.25)) = 0.075
 
-        [Toggle] _UseRoofOcclusion ("Auto Clear & Still Under Roofs & Mask Zones", Float) = 1.0
-        _SnowColor ("Foliage Snow Cap Color", Color) = (0.82, 0.85, 0.90, 1.0)
+        [ToggleUI] _UseRoofOcclusion ("Auto Clear & Still Under Roofs & Mask Zones", Float) = 1.0
+        _SnowColor ("Foliage Snow Cap Color", Color) = (0.84, 0.87, 0.91, 1.0)
         _SnowShadowTint ("Foliage Frost Ice Tint", Color) = (0.56, 0.64, 0.75, 1.0)
         _SnowCoverage ("Top Leaf Snow Cap Coverage", Range(0.0, 1.6)) = 0.95
         _SnowFrostRim ("Cold Frost Edge Tint", Range(0.0, 1.0)) = 0.24
@@ -78,6 +78,12 @@ Shader "VRCSnow/Foliage/LitSnowFoliage"
 
         void vert(inout appdata_full v)
         {
+            if (dot(v.tangent.xyz, v.tangent.xyz) < 1e-6)
+            {
+                float3 fallbackT = (abs(v.normal.y) < 0.99) ? normalize(cross(float3(0.0, 1.0, 0.0), v.normal)) : float3(1.0, 0.0, 0.0);
+                v.tangent = float4(fallbackT, 1.0);
+            }
+
             float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
 
             // Sway weight from Vertex Color R (if authored), else fallback to local height above root
@@ -157,11 +163,18 @@ Shader "VRCSnow/Foliage/LitSnowFoliage"
 
             half3 sss = half3(0.0, 0.0, 0.0);
             #if defined(UNITY_PASS_FORWARDBASE)
-                float3 V = normalize(_WorldSpaceCameraPos.xyz - IN.worldPos);
+                float3 toCam = _WorldSpaceCameraPos.xyz - IN.worldPos;
+                float3 V = toCam * rsqrt(max(dot(toCam, toCam), 1e-6));
                 float3 L = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 0.001, 0.0));
                 float backWrap = pow(saturate(dot(-V, L) * 0.5 + 0.5), 2.5);
                 half3 sssTint = lerp(_TranslucencyColor.rgb, _SnowShadowTint.rgb, (half)snowCap);
-                half3 lightRef = saturate(_LightColor0.rgb * 0.70 + max(half3(0.05, 0.07, 0.10), ShadeSH9(half4(geomN, 1.0))) * 0.45);
+                half3 folAmb;
+                #if defined(LIGHTPROBE_SH)
+                    folAmb = max(half3(0.0, 0.0, 0.0), ShadeSH9(half4(geomN, 1.0)));
+                #else
+                    folAmb = max(half3(0.0, 0.0, 0.0), (half3)UNITY_LIGHTMODEL_AMBIENT.rgb);
+                #endif
+                half3 lightRef = saturate(_LightColor0.rgb * 0.70 + folAmb * 0.45);
                 sss = sssTint * albedo * lightRef * (half)(_TranslucencyStrength * (0.28 + 0.72 * backWrap));
             #endif
 

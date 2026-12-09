@@ -14,30 +14,30 @@ Shader "VRCSnow/Surface/LitSnowSurface"
         [NoScaleOffset] [Normal] _SnowPowderNormalTex ("Fine Sugar-Powder Micro-Normal", 2D) = "bump" {}
         [NoScaleOffset] _SnowGlintDictTex ("Chermain 2020 Glint BRDF Dictionary", 2D) = "gray" {}
 
-        [Toggle] _UseLocalUV ("Moving Object Mode (Lock Snow to Mesh UV)", Float) = 0.0
-        [Toggle] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
-        [Toggle] _UseTriplanar ("Triplanar Projection (Zero Stretching on Slopes & Walls)", Float) = 1.0
+        [ToggleUI] _UseLocalUV ("Moving Object Mode (Lock Snow to Mesh UV)", Float) = 0.0
+        [ToggleUI] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseTriplanar ("Triplanar Projection (Zero Stretching on Slopes & Walls)", Float) = 1.0
 
         _SnowScale ("World Snow Pattern Scale", Range(0.02, 0.6)) = 0.14
         _SnowCoverage ("Snow Coverage Multiplier", Range(0.0, 2.0)) = 1.05
         _SnowThickness ("Snow Blanket Thickness", Range(0.0, 2.0)) = 1.0
-        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.2, 0.95)) = 0.28
+        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.5, 0.95)) = 0.28
         _SlopeFalloff ("Slope Blend Softness", Range(0.04, 0.8)) = 0.32
         _WindBuildupMul ("Windward Side Snow Buildup", Range(0.0, 1.5)) = 0.85
-        _TransitionSharpness ("Snow Edge Transition Sharpness", Range(1.0, 14.0)) = 5.4
+        _TransitionSharpness ("Snow Edge Transition Sharpness", Range(1.0, 14.0)) = 3.0
         _BreakupIntensity ("Noise Breakup Intensity", Range(0.0, 1.2)) = 0.56
         _CreviceFill ("Crevice-First Groove Fill", Range(0.0, 1.0)) = 0.65
         _HeightOffset ("Snow Height Bias (Z Offset)", Range(-0.5, 0.5)) = 0.0
 
-        _SnowColor ("Fresh Snow Albedo", Color) = (0.84, 0.87, 0.91, 1.0)
-        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.56, 0.63, 0.74, 1.0)
+        _SnowColor ("Fresh Snow Albedo", Color) = (0.91, 0.93, 0.96, 1.0)
+        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.58, 0.65, 0.76, 1.0)
         _SnowSmoothness ("Snow Surface Smoothness", Range(0.04, 0.75)) = 0.14
-        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 0.92
-        _PowderNormalScale ("Close-Up Sugar-Powder Micro-Grain", Range(0.0, 1.5)) = 0.68
+        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 1.15
+        _PowderNormalScale ("Close-Up Sugar-Powder Micro-Grain", Range(0.0, 1.5)) = 0.72
         _SnowFlatten ("Underlying Bump Flattening", Range(0.0, 1.0)) = 0.82
-        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.30
-        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.52
-        _WetEdgeDarken ("Damp Snow-Edge Brick/Stone Margin", Range(0.0, 1.0)) = 0.45
+        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.34
+        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.50
+        _WetEdgeDarken ("Damp Snow-Edge Brick/Stone Margin", Range(0.0, 1.0)) = 0.42
         _IceGlazeStrength ("Cold Crevice Black-Ice Glaze", Range(0.0, 1.0)) = 0.20
 
         _GlimmerIntensity ("VR Pinpoint Ice Crystal Glimmer", Range(0.0, 2.5)) = 0.36
@@ -45,7 +45,7 @@ Shader "VRCSnow/Surface/LitSnowSurface"
         _GlimmerThreshold ("Sparkle Pinpoint Threshold", Range(0.45, 0.98)) = 0.78
 
         _FootprintStrength ("Avatar Footprint Trail Visibility", Range(0.0, 1.5)) = 1.0
-        [Toggle] _EnableVertexSink ("Enable 3D Footprint Vertex Sink (Dense Snow Meshes)", Float) = 0.0
+        [ToggleUI] _EnableVertexSink ("Enable 3D Footprint Vertex Sink (Dense Snow Meshes)", Float) = 0.0
         _FootprintSinkDepth ("3D Boot Sink Depth (m)", Range(0.0, 0.22)) = 0.095
         _FootprintRimHeight ("3D Displaced Snow Rim Lift (m)", Range(0.0, 0.08)) = 0.026
 
@@ -61,6 +61,7 @@ Shader "VRCSnow/Surface/LitSnowSurface"
         #pragma surface surf Standard fullforwardshadows addshadow vertex:vert
         #pragma target 3.5
         #pragma multi_compile_instancing
+        #pragma multi_compile_fragment _ VERTEXLIGHT_ON
 
         #include "Includes/VRCSnow_SurfaceAccumulation.cginc"
 
@@ -116,6 +117,13 @@ Shader "VRCSnow/Surface/LitSnowSurface"
 
         void vert(inout appdata_full v)
         {
+            // Synthesize safe fallback tangent on meshes imported with Tangents=None (prevents NaN world normals & VRChat Bloom blowup!)
+            if (dot(v.tangent.xyz, v.tangent.xyz) < 1e-6)
+            {
+                float3 fallbackT = (abs(v.normal.y) < 0.99) ? normalize(cross(float3(0.0, 1.0, 0.0), v.normal)) : float3(1.0, 0.0, 0.0);
+                v.tangent = float4(fallbackT, 1.0);
+            }
+
             if (_EnableVertexSink > 0.5 && _UseLocalUV < 0.5 && _FootprintStrength > 0.01)
             {
                 float accum = VRCSnow_GetAccumulation(_FallbackSnow);
@@ -129,11 +137,11 @@ Shader "VRCSnow/Surface/LitSnowSurface"
                     float dispY = (rim * _FootprintRimHeight - pit * _FootprintSinkDepth) * accum * upW * saturate(_FootprintStrength);
                     if (abs(dispY) > 1e-4)
                     {
-                        // Clamp safely relative to the surface: thick snowbed meshes (origY > 0.05) keep a +2.4cm floor guard;
-                        // flat meshes at local y=0 (e.g. Unity Plane) still sink cleanly down to -_FootprintSinkDepth!
-                        float clampedWorldDisp = (v.vertex.y > 0.05)
-                            ? max(0.024 - v.vertex.y, dispY)
-                            : clamp(dispY, -_FootprintSinkDepth, _FootprintRimHeight);
+                        // Continuous world-space floor clamp (flat planes h==0 sink cleanly; sculpted snow skirts stay above ground with zero 5cm cliff!)
+                        float baseWorldY = mul(unity_ObjectToWorld, float4(v.vertex.x, 0.0, v.vertex.z, 1.0)).y;
+                        float worldHeightAboveBase = max(0.0, wp.y - baseWorldY);
+                        float safeFloor = lerp(-_FootprintSinkDepth, min(worldHeightAboveBase, 0.024), smoothstep(0.001, 0.06, worldHeightAboveBase));
+                        float clampedWorldDisp = clamp(max(safeFloor - worldHeightAboveBase, dispY), -_FootprintSinkDepth, _FootprintRimHeight);
                         float3 objDisp = mul((float3x3)unity_WorldToObject, float3(0.0, clampedWorldDisp, 0.0));
                         v.vertex.xyz += objDisp;
                     }

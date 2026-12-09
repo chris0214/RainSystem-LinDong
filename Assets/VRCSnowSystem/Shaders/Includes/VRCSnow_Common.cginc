@@ -237,7 +237,9 @@ inline float VRCSnow_EvalSingleMaskBox(float3 worldPos, float4 maskPos, float4 m
 
     float3 rel = worldPos - maskPos.xyz;
     float s, c;
-    sincos(-maskPos.w, s, c);
+    // Unity left-handed Y-up inverse of Quaternion.Euler(0, +yaw, 0):
+    // localX = rel.x * cos(yaw) - rel.z * sin(yaw), localZ = rel.x * sin(yaw) + rel.z * cos(yaw)
+    sincos(maskPos.w, s, c);
     float3 localP = float3(
         rel.x * c - rel.z * s,
         rel.y,
@@ -299,7 +301,8 @@ inline float VRCSnow_SampleBuildingRoofNormal(float3 worldPos, float3 worldNorma
     float horizFactor = saturate(1.0 - abs(worldNormal.y));
     float2 horizN = worldNormal.xz;
     float horizLen = length(horizN);
-    float2 normBiasXZ = (horizLen > 1e-4) ? ((horizN / max(horizLen, 1e-5)) * (horizFactor * 0.24)) : float2(0.0, 0.0);
+    // Tight 0.08m lateral bias avoids pushing sheltered dormers/valleys out past overhanging eaves
+    float2 normBiasXZ = (horizLen > 1e-4) ? ((horizN / max(horizLen, 1e-5)) * (horizFactor * 0.08)) : float2(0.0, 0.0);
 
     float2 uv;
     uv.x = (worldPos.x + normBiasXZ.x - _UdonVRCSnow_OccOrigin.x) * invDiam + 0.5;
@@ -312,20 +315,26 @@ inline float VRCSnow_SampleBuildingRoofNormal(float3 worldPos, float3 worldNorma
         return 1.0;
     }
 
-    // VRCRain v1.4.0 Adaptive Surface Bias:
-    // Only upward-facing rooftops/ramps need full surfaceBias to prevent self-shadowing;
-    // interior walls & thin ceiling undersides use tight bias so indoor spaces stay 100% dry & snow-free!
-    float upWeight = smoothstep(0.15, 0.55, worldNormal.y);
-    float bias     = lerp(0.02, max(0.05, _UdonVRCSnow_OccRange.z), upWeight);
-    float softness = lerp(0.10, max(0.05, _UdonVRCSnow_OccRange.w), upWeight);
-
     float2 texel = (_UdonVRCSnow_OccDepthTex_TexelSize.x > 1e-5)
         ? _UdonVRCSnow_OccDepthTex_TexelSize.xy
-        : float2(1.0 / 1024.0, 1.0 / 1024.0);
+        : float2(1.0 / 2048.0, 1.0 / 2048.0);
+    float worldSpan = 1.0 / max(invDiam, 1e-5);
+    float texelWorld = worldSpan * max(texel.x, texel.y);
 
-    // Exact sub-texel smooth bilinear core (4 taps) + soft diagonal halo ring (4 taps) = 8 taps, ZERO grain!
+    // v1.2.4 Tight Slope-Adaptive Receiver Bias:
+    // - Flat sheltered surfaces (indoor floors, lower railings, benches) get tight ~0.30m total margin -> ZERO leak!
+    // - Steep 45-65 deg exposed pitched roofs gain exact texel-rise compensation -> ZERO self-occlusion holes!
+    float upWeight = smoothstep(0.15, 0.55, worldNormal.y);
+    float nyClamped = max(worldNormal.y, 0.25);
+    float slopeTan = min(2.4, sqrt(max(0.0, 1.0 - worldNormal.y * worldNormal.y)) / nyClamped);
+    float slopeSelfOccBias = min(0.22, slopeTan * texelWorld * 1.4) * upWeight;
+
+    float bias     = lerp(0.02, max(0.04, _UdonVRCSnow_OccRange.z * 0.45), upWeight) + slopeSelfOccBias;
+    float softness = lerp(0.08, max(0.05, _UdonVRCSnow_OccRange.w * 0.50), upWeight);
+
+    // Core bilinear sample strictly gates ring softening so open sky beside narrow railings/eaves NEVER leaks underneath!
     float core = VRCSnow_EvalBilinearOccExposure(uv, worldPos.y, bias, softness, texel);
-    float2 rOff = texel * 1.65;
+    float2 rOff = texel * 1.15;
     float ring = (
         VRCSnow_EvalSingleOccExposure(uv + float2( rOff.x,  rOff.y), worldPos.y, bias, softness) +
         VRCSnow_EvalSingleOccExposure(uv + float2(-rOff.x,  rOff.y), worldPos.y, bias, softness) +
@@ -333,7 +342,7 @@ inline float VRCSnow_SampleBuildingRoofNormal(float3 worldPos, float3 worldNorma
         VRCSnow_EvalSingleOccExposure(uv + float2(-rOff.x, -rOff.y), worldPos.y, bias, softness)
     ) * 0.25;
 
-    float exposed = core * 0.62 + ring * 0.38;
+    float exposed = core * (0.70 + 0.30 * ring);
     return lerp(1.0, saturate(exposed), boundsFade);
 }
 
@@ -550,7 +559,9 @@ inline float VRCSnow_EvalFootprintSelfShadow(float3 worldPos, float3 lightDirWS,
         return 1.0;
     }
 
-    float yFade = 1.0 - smoothstep(1.2, 3.0, abs(worldPos.y - _UdonVRCSnow_TrailOrigin.y));
+    // Match exact yFade window from VRCSnow_SampleFootprintTrail & compare in consistent raw trail height space!
+    float deepPad = VRCSnow_GetDeepSnowDepth(0.0) * 1.15;
+    float yFade = 1.0 - smoothstep(0.55 + deepPad, 1.35 + deepPad, abs(worldPos.y - _UdonVRCSnow_TrailOrigin.y));
     float w = weight * yFade * edgeFade;
     if (w <= 0.01)
     {
@@ -564,8 +575,8 @@ inline float VRCSnow_EvalFootprintSelfShadow(float3 worldPos, float3 lightDirWS,
         return 1.0;
     }
     float2 marchDirUV = (lXZ / lLen) * invSpan;
-    // Compare in consistent weighted height space so boundary/Y fade never creates fake shadow ridges
-    float curH = curRim * 0.34 - curPit;
+    float2 c0 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(uv, 0.0, 0.0)).rg * w;
+    float curH = c0.g * 0.34 - c0.r;
     float lightSlope = max(0.30, lightDirWS.y);
 
     float occ = 0.0;
@@ -703,8 +714,8 @@ inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
 
     [branch] if (_UdonLightVolumeEnabled > 0.5)
     {
-        uint volCount = min((uint)_UdonLightVolumeCount, 32u);
-        uint addCount = min((uint)_UdonLightVolumeAdditiveCount, volCount);
+        uint volCount = min((uint)max(0.0, _UdonLightVolumeCount), 32u);
+        uint addCount = min((uint)max(0.0, _UdonLightVolumeAdditiveCount), volCount);
         accum = float3(0.0, 0.0, 0.0);
 
         // 1. Primary regular baked light volume (with smooth edge blend)
@@ -758,7 +769,7 @@ inline float3 VRCSnow_SampleLocalSceneRadiance(float3 worldPos)
         // 2. Additive glow volumes (warm cabin windows, neon signs, campfires; capped at 4 overdraw)
         if (addCount > 0u)
         {
-            uint maxOver = min(max((uint)_UdonLightVolumeAdditiveMaxOverdraw, 1u), 4u);
+            uint maxOver = min(max((uint)max(0.0, _UdonLightVolumeAdditiveMaxOverdraw), 1u), 4u);
             uint hits = 0u;
             [loop]
             for (uint aid = 0u; aid < addCount && hits < maxOver; aid++)

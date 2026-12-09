@@ -863,15 +863,15 @@ namespace VRCSnow
                     if (z == null || !z.maskEnabled || !z.gameObject.activeInHierarchy) continue;
                     Transform zt = z.transform;
                     Vector3 rel = worldPos - zt.position;
-                    float yawRad = -zt.eulerAngles.y * Mathf.Deg2Rad;
+                    float yawRad = zt.eulerAngles.y * Mathf.Deg2Rad;
                     float s = Mathf.Sin(yawRad);
                     float c = Mathf.Cos(yawRad);
                     float lx = rel.x * c - rel.z * s;
                     float lz = rel.x * s + rel.z * c;
                     Vector3 sc = zt.lossyScale;
-                    float hx = Mathf.Abs(z.boxSize.x * sc.x) * 0.5f;
-                    float hy = Mathf.Abs(z.boxSize.y * sc.y) * 0.5f;
-                    float hz = Mathf.Abs(z.boxSize.z * sc.z) * 0.5f;
+                    float hx = Mathf.Max(0.05f, Mathf.Abs(z.boxSize.x * sc.x) * 0.5f);
+                    float hy = Mathf.Max(0.05f, Mathf.Abs(z.boxSize.y * sc.y) * 0.5f);
+                    float hz = Mathf.Max(0.05f, Mathf.Abs(z.boxSize.z * sc.z) * 0.5f);
                     if (Mathf.Abs(lx) <= hx && Mathf.Abs(rel.y) <= hy && Mathf.Abs(lz) <= hz)
                     {
                         return false;

@@ -12,10 +12,9 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _USEROOFOCCLUSION_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -40,7 +39,7 @@ Material:
     - _Glossiness: 0.22
     - _Metallic: 0
     - _SnowCoverage: 0.95
-    - _SnowFrostRim: 0.28
+    - _SnowFrostRim: 0.24
     - _SnowSmoothness: 0.16
     - _SnowWeightDroop: 0.075
     - _TranslucencyStrength: 0.14
@@ -51,5 +50,5 @@ Material:
     - _Color: {r: 0.48, g: 0.56, b: 0.46, a: 1}
     - _SnowColor: {r: 0.84, g: 0.87, b: 0.91, a: 1}
     - _SnowShadowTint: {r: 0.56, g: 0.64, b: 0.75, a: 1}
-    - _TranslucencyColor: {r: 0.45, g: 0.62, b: 0.53999996, a: 1}
+    - _TranslucencyColor: {r: 0.42, g: 0.56, b: 0.5, a: 1}
   m_BuildTextureStacks: []

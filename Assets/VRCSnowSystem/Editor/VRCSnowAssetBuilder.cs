@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.2.3";
+        public const string ReleaseVersion = "v1.2.4";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -78,6 +78,8 @@ namespace VRCSnow.Editor
             }
             _resetExistingToDefaults = resetToDefaults;
             _missingShaders.Clear();
+            try
+            {
 
             EnsureDir(TexDir);
             EnsureDir(MatDir);
@@ -319,11 +321,12 @@ namespace VRCSnow.Editor
                 m.SetFloat("_SlopeCutoff", 0.28f);
                 m.SetFloat("_SlopeFalloff", 0.32f);
                 m.SetFloat("_WindBuildupMul", 0.85f);
-                m.SetFloat("_BreakupIntensity", 0.56f);
+                m.SetFloat("_BreakupIntensity", 0.52f);
                 m.SetFloat("_CreviceFill", 0.55f);
                 ApplyCalibratedMatteSnowProps(m, false);
-                m.SetFloat("_TransitionSharpness", 5.4f);
-                m.SetFloat("_ContactEdgeDarken", 0.38f);
+                m.SetFloat("_TransitionSharpness", 3.0f);
+                m.SetFloat("_ContactEdgeDarken", 0.32f);
+                m.SetFloat("_SnowLoftHeight", 0.0f);
                 m.SetFloat("_FootprintStrength", 0.85f);
             });
 
@@ -373,6 +376,7 @@ namespace VRCSnow.Editor
                 m.SetFloat("_WetEdgeDarken", 0.0f);
                 m.SetFloat("_IceGlazeStrength", 0.0f);
                 m.SetFloat("_FootprintStrength", 0.85f);
+                m.enableInstancing = true;
             });
 
             CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_InteractiveSnowBed.mat", "VRCSnow/Surface/LitSnowTessellated", m =>
@@ -446,6 +450,7 @@ namespace VRCSnow.Editor
                 m.SetColor("_SnowShadowTint", new Color(0.56f, 0.64f, 0.75f, 1f));
                 m.SetFloat("_SnowSmoothness", 0.16f);
                 m.SetFloat("_TranslucencyStrength", 0.14f);
+                m.enableInstancing = true;
             });
 
             // 6. Create / update 5 Poly Haven CC0 architectural snow presets (v1.5 Triplanar + Fearing brick-ledge + powder micro-grain!)
@@ -455,18 +460,21 @@ namespace VRCSnow.Editor
             BuildPolyHavenSnowPreset("M_VRCSnow_Preset_SnowCobblestone.mat", "T_PH_WetCobblestone", surfaceMasks, surfaceNormal, powderMicroN, glintDict, 0.22f, 0.0f, 0.84f, 0.28f);
             BuildPolyHavenSnowPreset("M_VRCSnow_Preset_SnowMetalPlate.mat", "T_PH_WetMetalPlate", surfaceMasks, surfaceNormal, powderMicroN, glintDict, 0.52f, 0.85f, 0.38f, 0.22f);
 
-            // 7. Build missing prefabs (or overwrite all when resetToDefaults == true so user prefab edits are never silently wiped!)
-            if (resetToDefaults || !File.Exists(RigPrefabPath))
+            // 7. Build missing prefabs (or overwrite when resetToDefaults == true) ONLY when all required shaders resolved!
+            if (_missingShaders.Count == 0)
             {
-                BuildWeatherRigPrefab(
-                    depthRT, fpTrailA, fpTrailB, matFpAccum,
-                    volumeMesh, parallaxMesh, driftMesh,
-                    matGpuSnow, matHero, matFootPuff, matParallax, matDrift, matFog);
+                if (resetToDefaults || !File.Exists(RigPrefabPath))
+                {
+                    BuildWeatherRigPrefab(
+                        depthRT, fpTrailA, fpTrailB, matFpAccum,
+                        volumeMesh, parallaxMesh, driftMesh,
+                        matGpuSnow, matHero, matFootPuff, matParallax, matDrift, matFog);
+                }
+                if (resetToDefaults || !File.Exists(MaskZonePrefabPath)) BuildMaskZonePrefab();
+                if (resetToDefaults || !File.Exists(NoSnowBlockerPrefabPath)) BuildNoSnowBlockerPrefab(matNoSnowBlocker);
+                if (resetToDefaults || !File.Exists(RoofSnowShedPrefabPath)) BuildRoofSnowShedPrefab(matRoofShedPowder, matRoofShedMist);
+                if (resetToDefaults || !File.Exists(DeepSnowPackPrefabPath)) BuildDeepSnowPackPrefab(deepBlanketMesh, matDeepBlanket);
             }
-            if (resetToDefaults || !File.Exists(MaskZonePrefabPath)) BuildMaskZonePrefab();
-            if (resetToDefaults || !File.Exists(NoSnowBlockerPrefabPath)) BuildNoSnowBlockerPrefab(matNoSnowBlocker);
-            if (resetToDefaults || !File.Exists(RoofSnowShedPrefabPath)) BuildRoofSnowShedPrefab(matRoofShedPowder, matRoofShedMist);
-            if (resetToDefaults || !File.Exists(DeepSnowPackPrefabPath)) BuildDeepSnowPackPrefab(deepBlanketMesh, matDeepBlanket);
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -475,23 +483,37 @@ namespace VRCSnow.Editor
             if (showDialog)
             {
                 string warnSummary = _missingShaders.Count > 0
-                    ? ("\n\n[注意] 以下 Shader 未找到，相关材质未新建：\n• " + string.Join("\n• ", _missingShaders))
+                    ? ("\n\n[注意] 以下 Shader 未找到，相关材质未新建，预制体也已保留原样未被覆盖：\n• " + string.Join("\n• ", _missingShaders))
                     : "";
                 string modeNote = resetToDefaults
-                    ? "已按出厂默认值重置全部材质与预制体。"
-                    : "已补齐缺失的核心网格、贴图、材质与预制体（已有材质参数与预制体修改已完整保留）。";
+                    ? (_missingShaders.Count > 0
+                        ? "已按出厂默认值重置可用材质（因缺少部分 Shader，已有预制体保持原样未覆盖）。"
+                        : "已按出厂默认值重置全部材质与预制体。")
+                    : (_missingShaders.Count > 0
+                        ? "已补齐缺失的核心网格、贴图与可用材质（因缺少部分 Shader，预制体已跳过生成）。"
+                        : "已补齐缺失的核心网格、贴图、材质与预制体（已有材质参数与预制体修改已完整保留）。");
+                string dialogTitle = _missingShaders.Count > 0
+                    ? ("VRCSnow " + ReleaseVersion + " 部分资产已就绪（缺少 Shader）")
+                    : ("VRCSnow " + ReleaseVersion + " 核心资产已就绪");
+                string footerNote = _missingShaders.Count > 0
+                    ? "请先重新导入完整的 Assets/VRCSnowSystem/Shaders/ 目录，再点击重建核心资产。"
+                    : "现在可直接拖入 VRCSnowWeatherRig.prefab，或打开 Tools -> VRCSnow -> 控制面板。";
                 EditorUtility.DisplayDialog(
-                    "VRCSnow " + ReleaseVersion + " 核心资产已就绪",
+                    dialogTitle,
                     modeNote + "\n\n" +
                     "• " + RigPrefabPath + "\n" +
                     "• " + MaskZonePrefabPath + "\n" +
                     "• " + NoSnowBlockerPrefabPath + "\n" +
                     "• " + RoofSnowShedPrefabPath + "\n" +
                     "• " + DeepSnowPackPrefabPath + warnSummary + "\n\n" +
-                    "现在可直接拖入 VRCSnowWeatherRig.prefab，或打开 Tools -> VRCSnow -> 控制面板。",
+                    footerNote,
                     "好的");
             }
-            _resetExistingToDefaults = false;
+            }
+            finally
+            {
+                _resetExistingToDefaults = false;
+            }
         }
 
         private static void EnsureDir(string path)
@@ -566,6 +588,7 @@ namespace VRCSnow.Editor
             else if (rt.width != 2048 || rt.height != 2048
                   || rt.format != RenderTextureFormat.Depth
                   || rt.depth < 24
+                  || rt.useMipMap
                   || rt.antiAliasing != 1
                   || rt.filterMode != FilterMode.Point)
             {
@@ -574,6 +597,8 @@ namespace VRCSnow.Editor
                 rt.height = 2048;
                 rt.depth = 24;
                 rt.format = RenderTextureFormat.Depth;
+                rt.useMipMap = false;
+                rt.autoGenerateMips = false;
                 rt.antiAliasing = 1;
                 rt.filterMode = FilterMode.Point;
                 rt.wrapMode = TextureWrapMode.Clamp;
@@ -598,12 +623,21 @@ namespace VRCSnow.Editor
                 rt.wrapMode = TextureWrapMode.Clamp;
                 AssetDatabase.CreateAsset(rt, path);
             }
-            else if (rt.width != 1024 || rt.height != 1024)
+            else if (rt.width != 1024 || rt.height != 1024
+                  || rt.format != RenderTextureFormat.ARGBHalf
+                  || rt.depth != 0
+                  || rt.antiAliasing != 1
+                  || rt.useMipMap
+                  || rt.filterMode != FilterMode.Bilinear)
             {
                 rt.Release();
                 rt.width = 1024;
                 rt.height = 1024;
+                rt.depth = 0;
                 rt.format = RenderTextureFormat.ARGBHalf;
+                rt.useMipMap = false;
+                rt.autoGenerateMips = false;
+                rt.antiAliasing = 1;
                 rt.filterMode = FilterMode.Bilinear;
                 rt.wrapMode = TextureWrapMode.Clamp;
                 rt.Create();
@@ -614,21 +648,21 @@ namespace VRCSnow.Editor
 
         private static void ApplyCalibratedMatteSnowProps(Material m, bool enableVertexSink)
         {
-            m.SetColor("_SnowColor", new Color(0.88f, 0.91f, 0.95f, 1f));
-            m.SetColor("_SnowShadowTint", new Color(0.58f, 0.66f, 0.78f, 1f));
+            m.SetColor("_SnowColor", new Color(0.91f, 0.93f, 0.96f, 1f));
+            m.SetColor("_SnowShadowTint", new Color(0.58f, 0.65f, 0.76f, 1f));
             m.SetFloat("_SnowSmoothness", 0.14f);
-            m.SetFloat("_SnowNormalScale", 1.05f);
+            m.SetFloat("_SnowNormalScale", 1.15f);
             if (m.HasProperty("_PowderNormalScale")) m.SetFloat("_PowderNormalScale", 0.72f);
-            m.SetFloat("_SnowFlatten", 0.82f);
-            m.SetFloat("_SubsurfaceStrength", 0.42f);
-            if (m.HasProperty("_SnowVelvet")) m.SetFloat("_SnowVelvet", 0.58f);
-            if (m.HasProperty("_WetEdgeDarken")) m.SetFloat("_WetEdgeDarken", 0.52f);
-            m.SetFloat("_GlimmerIntensity", 0.42f);
+            if (m.HasProperty("_SnowFlatten")) m.SetFloat("_SnowFlatten", 0.82f);
+            if (m.HasProperty("_SubsurfaceStrength")) m.SetFloat("_SubsurfaceStrength", 0.34f);
+            if (m.HasProperty("_SnowVelvet")) m.SetFloat("_SnowVelvet", 0.50f);
+            if (m.HasProperty("_WetEdgeDarken")) m.SetFloat("_WetEdgeDarken", 0.42f);
+            m.SetFloat("_GlimmerIntensity", 0.36f);
             m.SetFloat("_GlimmerDensity", 135.0f);
-            m.SetFloat("_GlimmerThreshold", 0.72f);
+            m.SetFloat("_GlimmerThreshold", 0.78f);
             if (m.HasProperty("_TransitionSharpness"))
             {
-                m.SetFloat("_TransitionSharpness", 4.6f);
+                m.SetFloat("_TransitionSharpness", 3.0f);
             }
             if (m.HasProperty("_EnableVertexSink"))
             {
@@ -864,44 +898,61 @@ namespace VRCSnow.Editor
             if (isNew)
             {
                 mat = new Material(shader);
+                if (configure != null) configure(mat);
             }
-            else if (mat.shader != shader && _resetExistingToDefaults)
+            else if (_resetExistingToDefaults)
             {
-                mat.shader = shader;
-            }
-
-            if (configure != null && (isNew || _resetExistingToDefaults))
-            {
-                configure(mat);
-            }
-            else if (!isNew && configure != null)
-            {
-                // Preserve all user-tuned floats/colors on existing materials; only fill any missing (null) texture slots!
-                Material temp = new Material(shader);
+                // True clean reset: rebuild from fresh shader defaults (clears stale keywords, renderQueue & unmentioned overrides)
+                string origName = mat.name;
+                Material fresh = new Material(shader);
                 try
                 {
-                    configure(temp);
-                    int propCount = ShaderUtil.GetPropertyCount(shader);
-                    bool patchedTex = false;
-                    for (int p = 0; p < propCount; p++)
-                    {
-                        if (ShaderUtil.GetPropertyType(shader, p) != ShaderUtil.ShaderPropertyType.TexEnv) continue;
-                        string pname = ShaderUtil.GetPropertyName(shader, p);
-                        if (mat.HasProperty(pname) && mat.GetTexture(pname) == null)
-                        {
-                            Texture defTex = temp.GetTexture(pname);
-                            if (defTex != null)
-                            {
-                                mat.SetTexture(pname, defTex);
-                                patchedTex = true;
-                            }
-                        }
-                    }
-                    if (patchedTex) EditorUtility.SetDirty(mat);
+                    if (configure != null) configure(fresh);
+                    EditorUtility.CopySerialized(fresh, mat);
+                    mat.name = origName;
                 }
                 finally
                 {
-                    UnityEngine.Object.DestroyImmediate(temp);
+                    UnityEngine.Object.DestroyImmediate(fresh);
+                }
+            }
+            else
+            {
+                // Recover broken/missing shader in non-reset mode so existing materials never stay pink
+                if (mat.shader == null || mat.shader.name == "Hidden/InternalErrorShader")
+                {
+                    mat.shader = shader;
+                    EditorUtility.SetDirty(mat);
+                }
+                if (configure != null)
+                {
+                    // Preserve all user-tuned floats/colors on existing materials; only fill any missing (null) texture slots!
+                    Material temp = new Material(shader);
+                    try
+                    {
+                        configure(temp);
+                        int propCount = ShaderUtil.GetPropertyCount(shader);
+                        bool patchedTex = false;
+                        for (int p = 0; p < propCount; p++)
+                        {
+                            if (ShaderUtil.GetPropertyType(shader, p) != ShaderUtil.ShaderPropertyType.TexEnv) continue;
+                            string pname = ShaderUtil.GetPropertyName(shader, p);
+                            if (mat.HasProperty(pname) && mat.GetTexture(pname) == null)
+                            {
+                                Texture defTex = temp.GetTexture(pname);
+                                if (defTex != null)
+                                {
+                                    mat.SetTexture(pname, defTex);
+                                    patchedTex = true;
+                                }
+                            }
+                        }
+                        if (patchedTex) EditorUtility.SetDirty(mat);
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(temp);
+                    }
                 }
             }
 
@@ -948,9 +999,10 @@ namespace VRCSnow.Editor
                 m.SetFloat("_CreviceFill", creviceFill);
                 m.SetFloat("_IceGlazeStrength", iceGlaze);
                 ApplyCalibratedMatteSnowProps(m, false);
-                m.SetFloat("_TransitionSharpness", 3.8f);
+                m.SetFloat("_TransitionSharpness", 3.0f);
                 // Solid architectural props (ramps, bricks, metal, wood) should NOT sink deep footprints!
                 m.SetFloat("_FootprintStrength", 0.0f);
+                m.enableInstancing = true;
             });
         }
 

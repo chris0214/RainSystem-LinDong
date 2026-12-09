@@ -29,28 +29,28 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
         [NoScaleOffset] [Normal] _SnowPowderNormalTex ("Fine Sugar-Powder Micro-Normal", 2D) = "bump" {}
         [NoScaleOffset] _SnowGlintDictTex ("Chermain 2020 Glint BRDF Dictionary", 2D) = "gray" {}
 
-        [Toggle] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Auto Clear Under Roofs & Mask Zones", Float) = 1.0
         _SnowScale ("World Snow Pattern Scale", Range(0.02, 0.5)) = 0.10
         _SnowCoverage ("Terrain Snow Coverage", Range(0.0, 2.0)) = 1.10
         _SnowThickness ("Terrain Snow Thickness", Range(0.0, 2.0)) = 1.0
-        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.2, 0.95)) = 0.32
+        _SlopeCutoff ("Slope Cutoff (Normal Alignment)", Range(-0.5, 0.95)) = 0.32
         _SlopeFalloff ("Slope Blend Softness", Range(0.04, 0.8)) = 0.34
         _WindBuildupMul ("Windward Hillside Snow Buildup", Range(0.0, 1.5)) = 0.90
-        _TransitionSharpness ("Snow Edge Sharpness", Range(1.0, 14.0)) = 4.2
+        _TransitionSharpness ("Snow Edge Sharpness", Range(1.0, 14.0)) = 3.0
         _BreakupIntensity ("Noise Breakup Intensity", Range(0.0, 1.2)) = 0.55
         _CreviceFill ("Soil & Rock Crevice Fill", Range(0.0, 1.0)) = 0.50
         _HeightOffset ("Snow Height Bias (Z Offset)", Range(-0.5, 0.5)) = 0.0
         _SnowDisplaceHeight ("Optional Gentle Snow Lofting (m, 0=Off)", Range(0.0, 0.16)) = 0.0
 
-        _SnowColor ("Fresh Snow Albedo", Color) = (0.84, 0.87, 0.91, 1.0)
-        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.56, 0.63, 0.74, 1.0)
+        _SnowColor ("Fresh Snow Albedo", Color) = (0.91, 0.93, 0.96, 1.0)
+        _SnowShadowTint ("Snow Shadow & Subsurface Ice Tint", Color) = (0.58, 0.65, 0.76, 1.0)
         _SnowSmoothness ("Snow Surface Smoothness", Range(0.04, 0.75)) = 0.14
-        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 0.92
-        _PowderNormalScale ("Close-Up Sugar-Powder Micro-Grain", Range(0.0, 1.5)) = 0.65
+        _SnowNormalScale ("Snow Powder Normal Relief", Range(0.0, 2.0)) = 1.15
+        _PowderNormalScale ("Close-Up Sugar-Powder Micro-Grain", Range(0.0, 1.5)) = 0.72
         _SnowFlatten ("Underlying Terrain Bump Flattening", Range(0.0, 1.0)) = 0.82
-        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.30
-        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.48
-        _WetEdgeDarken ("Damp Snow-Edge Soil/Rock Margin", Range(0.0, 1.0)) = 0.35
+        _SubsurfaceStrength ("Snow Subsurface Depth", Range(0.0, 2.0)) = 0.34
+        _SnowVelvet ("Porous Snow Velvet Retroreflection", Range(0.0, 1.2)) = 0.50
+        _WetEdgeDarken ("Damp Snow-Edge Soil/Rock Margin", Range(0.0, 1.0)) = 0.42
 
         _GlimmerIntensity ("VR Pinpoint Ice Crystal Glimmer", Range(0.0, 2.5)) = 0.36
         _GlimmerDensity ("Ice Crystal Grain Density", Range(50.0, 240.0)) = 135.0
@@ -60,7 +60,7 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
         _FootprintSinkDepth ("3D Terrain Boot Sink Depth (m)", Range(0.0, 0.22)) = 0.085
         _FootprintRimHeight ("3D Displaced Snow Rim Lift (m)", Range(0.0, 0.08)) = 0.024
 
-        _FallbackSnow ("Preview Snow Accumulation", Range(0.0, 1.0)) = 0.85
+        _FallbackSnow ("Preview Snow Accumulation", Range(0.0, 1.0)) = 0.82
     }
 
     SubShader
@@ -77,6 +77,7 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
         #pragma surface surf Standard fullforwardshadows vertex:vert addshadow
         #pragma target 3.5
         #pragma multi_compile_instancing
+        #pragma multi_compile_fragment _ VERTEXLIGHT_ON
 
         #include "UnityCG.cginc"
         #include "Includes/VRCSnow_SurfaceAccumulation.cginc"
@@ -141,8 +142,9 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
 
         void vert(inout appdata_full v)
         {
-            // Unity Terrain patches omit vertex tangents -> construct exact standard Terrain tangent basis
-            v.tangent.xyz = cross(v.normal, float3(0.0, 0.0, 1.0));
+            // Unity Terrain patches omit vertex tangents -> construct exact standard Terrain tangent basis (collinear-safe!)
+            float3 rawT = cross(v.normal, float3(0.0, 0.0, 1.0));
+            v.tangent.xyz = (dot(rawT, rawT) > 1e-6) ? normalize(rawT) : float3(1.0, 0.0, 0.0);
             v.tangent.w = -1.0;
 
             // Optional snow-blanket vertex lofting (supports up to 1.0m extreme deep snow!) + 3D footprint/wade trench on Terrain grid
@@ -151,13 +153,15 @@ Shader "VRCSnow/Terrain/LitSnowTerrain"
             float deepDepth = VRCSnow_GetDeepSnowDepth(0.0);
             float walkMode = VRCSnow_GetDeepSnowWalkMode();
             float effAccum = max(accum, saturate(deepDepth * 1.2));
-            if (effAccum > 0.01 && (_SnowDisplaceHeight > 0.001 || gThick > 0.85 || deepDepth > 0.01 || (_FootprintStrength > 0.01 && _FootprintSinkDepth > 0.001)))
+            if (effAccum > 0.01 && (_SnowDisplaceHeight > 0.001 || deepDepth > 0.01 || (_FootprintStrength > 0.01 && _FootprintSinkDepth > 0.001)))
             {
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = UnityObjectToWorldNormal(v.normal);
-                float expMask = (_UseRoofOcclusion > 0.5) ? VRCSnow_SampleSurfaceExposureFast(wp + float3(0.0, 0.10, 0.0)) : 1.0;
+                float expMask = (_UseRoofOcclusion > 0.5)
+                    ? ((deepDepth > 0.05) ? VRCSnow_SampleDeepSnowSlopeMask(wp) : VRCSnow_SampleSurfaceExposureFast(wp + float3(0.0, 0.10, 0.0)))
+                    : 1.0;
                 float upW = saturate((wn.y - _SlopeCutoff) / max(0.05, _SlopeFalloff));
-                float effLoft = _SnowDisplaceHeight + max(0.0, gThick - 0.85) * 0.08 + deepDepth * 0.92;
+                float effLoft = (_SnowDisplaceHeight > 0.001 ? (_SnowDisplaceHeight + max(0.0, gThick - 0.85) * 0.08) : 0.0) + deepDepth * 0.92;
                 float liftY = 0.0;
                 if (effLoft > 0.001)
                 {

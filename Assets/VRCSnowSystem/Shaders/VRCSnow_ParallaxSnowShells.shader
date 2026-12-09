@@ -18,7 +18,7 @@ Shader "VRCSnow/Atmosphere/ParallaxSnowShells"
         _LightResponse ("Sky & Local Light Response", Range(0.0, 3.0)) = 0.95
         _SubsurfaceStrength ("Atmospheric Backlight Glow", Range(0.0, 3.0)) = 0.65
         _ShadowVisibility ("Dark Shadow Snow Subtlety", Range(0.08, 1.0)) = 0.62
-        [Toggle] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
     }
 

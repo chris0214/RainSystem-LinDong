@@ -32,7 +32,7 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
         _GroundDriftSpeed ("Ground Spindrift Wind Speed", Range(0.1, 3.0)) = 0.85
         _GroundDriftNearFade ("Ground Spindrift Near Start (m)", Range(0.5, 6.0)) = 2.00
 
-        [Toggle] _UseRoofOcclusion ("Suppress Near Fog Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Suppress Near Fog Under Roofs & Mask Zones", Float) = 1.0
         _IndoorSuppress ("Indoor Fog Suppression", Range(0.0, 1.0)) = 0.90
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
     }

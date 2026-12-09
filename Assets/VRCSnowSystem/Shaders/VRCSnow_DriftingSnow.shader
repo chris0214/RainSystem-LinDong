@@ -17,7 +17,7 @@ Shader "VRCSnow/Atmosphere/DriftingSnow"
         _SoftDepthFade ("Geometry Depth Soft Blend", Range(0.1, 4.0)) = 0.85
         _LightResponse ("Sun & 4-Point-Light Response", Range(0.0, 3.0)) = 1.10
         _EmissiveLift ("Art-Direct Subtle Glow Lift", Range(0.0, 0.5)) = 0.04
-        [Toggle] _UseRoofOcclusion ("Snap to Exposed Outdoor Surfaces Only", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Snap to Exposed Outdoor Surfaces Only", Float) = 1.0
         _FallbackDrift ("Editor Preview Drift Intensity", Range(0.0, 1.0)) = 0.48
     }
 

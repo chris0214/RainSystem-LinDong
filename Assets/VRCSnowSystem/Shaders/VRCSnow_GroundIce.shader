@@ -22,9 +22,9 @@ Shader "VRCSnow/Surface/GroundIcePuddle"
         _ReflectionBoost ("Sky & Environment Mirror Reflection", Range(0.0, 1.5)) = 0.72
         _SnowDustAmount ("Shoreline Snow Crust & Crack Dust", Range(0.0, 1.5)) = 0.88
 
-        [Toggle] _UseRadialEdgeMask ("Feathered Organic Puddle Mesh Edge (SM_VRCSnow_FrozenPuddle)", Float) = 1.0
+        [ToggleUI] _UseRadialEdgeMask ("Feathered Organic Puddle Mesh Edge (SM_VRCSnow_FrozenPuddle)", Float) = 1.0
         _EdgeSoftness ("Shoreline Edge Feather Softness", Range(0.04, 0.45)) = 0.16
-        [Toggle] _UseRoofOcclusion ("Respect Roof Occlusion & Warm Melt Boxes", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Respect Roof Occlusion & Warm Melt Boxes", Float) = 1.0
         _FallbackFreeze ("Preview Freeze Level", Range(0.0, 1.0)) = 0.88
     }
 

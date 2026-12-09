@@ -12,9 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _ENABLEVERTEXSINK_ON
-  - _USEROOFOCCLUSION_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
@@ -52,17 +50,16 @@ Material:
     m_Ints: []
     m_Floats:
     - _BreakupIntensity: 0.18
-    - _BumpScale: 1
+    - _BumpScale: 0.8
     - _CreviceFill: 0.2
     - _DeepSnowLiftMul: 0.72
-    - _EnableVertexSink: 1
     - _FallbackSnow: 0.82
     - _FootprintRimHeight: 0.028
     - _FootprintSinkDepth: 0.105
     - _FootprintStrength: 1.15
     - _GlimmerDensity: 135
-    - _GlimmerIntensity: 0.42
-    - _GlimmerThreshold: 0.72
+    - _GlimmerIntensity: 0.36
+    - _GlimmerThreshold: 0.78
     - _Glossiness: 0.14
     - _HeightOffset: 0
     - _HideBelowGround: 0
@@ -72,20 +69,20 @@ Material:
     - _SlopeFalloff: 0.25
     - _SnowCoverage: 2
     - _SnowFlatten: 0.82
-    - _SnowNormalScale: 1.05
+    - _SnowNormalScale: 1.15
     - _SnowScale: 0.16
     - _SnowSmoothness: 0.14
     - _SnowThickness: 1
-    - _SnowVelvet: 0.58
-    - _SubsurfaceStrength: 0.42
+    - _SnowVelvet: 0.5
+    - _SubsurfaceStrength: 0.34
     - _TessFactor: 5.5
     - _TessMaxDist: 9.5
-    - _TransitionSharpness: 4.6
+    - _TransitionSharpness: 3
     - _UseLocalUV: 0
     - _UseRoofOcclusion: 1
     - _WindBuildupMul: 0.85
     m_Colors:
     - _Color: {r: 0.81, g: 0.84, b: 0.89, a: 1}
-    - _SnowColor: {r: 0.88, g: 0.91, b: 0.95, a: 1}
-    - _SnowShadowTint: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+    - _SnowColor: {r: 0.91, g: 0.93, b: 0.96, a: 1}
+    - _SnowShadowTint: {r: 0.58, g: 0.65, b: 0.76, a: 1}
   m_BuildTextureStacks: []

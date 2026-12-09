@@ -12,9 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _USEROOFOCCLUSION_ON
-  - _USETRIPLANAR_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
@@ -43,33 +41,34 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BreakupIntensity: 0.56
-    - _ContactEdgeDarken: 0.38
+    - _BreakupIntensity: 0.52
+    - _ContactEdgeDarken: 0.32
     - _CreviceFill: 0.55
     - _Cull: 2
     - _FallbackSnow: 0.82
     - _FootprintStrength: 0.85
     - _GlimmerDensity: 135
-    - _GlimmerIntensity: 0.42
-    - _GlimmerThreshold: 0.72
+    - _GlimmerIntensity: 0.36
+    - _GlimmerThreshold: 0.78
     - _HeightOffset: 0
     - _OverlayOpacity: 1
     - _PowderNormalScale: 0.72
     - _SlopeCutoff: 0.28
     - _SlopeFalloff: 0.32
     - _SnowCoverage: 1.05
-    - _SnowNormalScale: 1.05
+    - _SnowLoftHeight: 0
+    - _SnowNormalScale: 1.15
     - _SnowScale: 0.14
     - _SnowSmoothness: 0.14
     - _SnowThickness: 1
-    - _SnowVelvet: 0.58
-    - _SubsurfaceStrength: 0.42
-    - _TransitionSharpness: 5.4
+    - _SnowVelvet: 0.5
+    - _SubsurfaceStrength: 0.34
+    - _TransitionSharpness: 3
     - _UseLocalUV: 0
     - _UseRoofOcclusion: 1
     - _UseTriplanar: 1
     - _WindBuildupMul: 0.85
     m_Colors:
-    - _SnowColor: {r: 0.88, g: 0.91, b: 0.95, a: 1}
-    - _SnowShadowTint: {r: 0.58, g: 0.66, b: 0.78, a: 1}
+    - _SnowColor: {r: 0.91, g: 0.93, b: 0.96, a: 1}
+    - _SnowShadowTint: {r: 0.58, g: 0.65, b: 0.76, a: 1}
   m_BuildTextureStacks: []

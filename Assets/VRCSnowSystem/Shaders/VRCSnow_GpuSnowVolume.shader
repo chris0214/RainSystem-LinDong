@@ -29,7 +29,7 @@ Shader "VRCSnow/Particle/GpuSnowVolume"
         _SubsurfaceStrength ("Backlight Subsurface Glow", Range(0.0, 2.5)) = 0.55
         _ShadowVisibility ("Dark Shadow Snow Subtlety", Range(0.08, 1.0)) = 0.62
         _GlimmerIntensity ("3D Aerial Ice Glimmer", Range(0.0, 2.5)) = 0.25
-        [Toggle] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
     }
 

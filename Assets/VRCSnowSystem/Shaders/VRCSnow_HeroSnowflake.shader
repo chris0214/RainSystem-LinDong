@@ -15,9 +15,9 @@ Shader "VRCSnow/Particle/HeroSnowflake"
         _LightResponse ("Sun & 4-Point-Light Response", Range(0.0, 3.0)) = 0.95
         _SubsurfaceStrength ("Backlight Ice Transmission", Range(0.0, 2.5)) = 0.55
         _GlimmerIntensity ("Crystal Facet Glimmer", Range(0.0, 3.0)) = 0.30
-        [Toggle] _CrystalRowOnly ("Prefer Fine Powder Row (Top 4 Variants)", Float) = 0.0
-        [Toggle] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
-        [Toggle] _GateBySnowfall ("Hide Automatically When Snowfall Stops", Float) = 1.0
+        [ToggleUI] _CrystalRowOnly ("Prefer Fine Powder Row (Top 4 Variants)", Float) = 0.0
+        [ToggleUI] _UseRoofOcclusion ("Clip Under Roofs & Mask Zones", Float) = 1.0
+        [ToggleUI] _GateBySnowfall ("Hide Automatically When Snowfall Stops", Float) = 1.0
     }
 
     SubShader

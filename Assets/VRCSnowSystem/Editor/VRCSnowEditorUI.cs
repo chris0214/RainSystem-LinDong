@@ -157,7 +157,12 @@ namespace VRCSnow.Editor
             }
 
             Rect toggleRect = new Rect(rect.x + 6f, rect.y + 3f, 14f, 16f);
-            EditorGUI.Foldout(toggleRect, expanded, GUIContent.none, false);
+            bool foldNext = EditorGUI.Foldout(toggleRect, expanded, GUIContent.none, false);
+            if (foldNext != expanded)
+            {
+                EditorPrefs.SetBool(fullKey, foldNext);
+                GUIUtility.ExitGUI();
+            }
             Rect labelRect = new Rect(rect.x + 22f, rect.y + 2f, rect.width - 26f, 18f);
             GUI.Label(labelRect, title, SectionTitleStyle);
 
@@ -225,14 +230,19 @@ namespace VRCSnow.Editor
             float hardMin = 0f, float hardMax = float.PositiveInfinity)
         {
             Rect line = EditorGUILayout.GetControlRect(true, EditorGUIUtility.singleLineHeight);
-            int id = GUIUtility.GetControlID(FocusType.Keyboard, line);
-            Rect controlRect = EditorGUI.PrefixLabel(line, id, label);
+            int prefixId = GUIUtility.GetControlID(FocusType.Passive, line);
+            Rect controlRect = EditorGUI.PrefixLabel(line, prefixId, label);
+            Rect labelRect = new Rect(line.x, line.y, Mathf.Max(0f, controlRect.x - line.x), line.height);
+            string fieldName = "VRCSnowSoftField_" + prefixId;
 
-            const float fieldWidth = 64f;
-            const float gap = 5f;
-            float sliderWidth = Mathf.Max(20f, controlRect.width - fieldWidth - gap);
+            const float gap = 4f;
+            float fieldWidth = Mathf.Min(56f, Mathf.Max(38f, controlRect.width * 0.42f));
+            bool showSlider = controlRect.width >= fieldWidth + gap + 24f;
+            float sliderWidth = showSlider ? (controlRect.width - fieldWidth - gap) : 0f;
             Rect sliderRect = new Rect(controlRect.x, controlRect.y + 1f, sliderWidth, controlRect.height - 2f);
-            Rect fieldRect = new Rect(sliderRect.xMax + gap, controlRect.y, fieldWidth, controlRect.height);
+            Rect fieldRect = showSlider
+                ? new Rect(sliderRect.xMax + gap, controlRect.y, fieldWidth, controlRect.height)
+                : new Rect(controlRect.x, controlRect.y, controlRect.width, controlRect.height);
 
             int prevIndent = EditorGUI.indentLevel;
             EditorGUI.indentLevel = 0;
@@ -244,16 +254,27 @@ namespace VRCSnow.Editor
             bool outerChanged = GUI.changed;
             GUI.changed = false;
 
+            bool isLayoutEvent = Event.current != null && Event.current.type == EventType.Layout;
             float thumbCur = Mathf.Clamp(value, softMin, softMax);
-            Color prevGuiColor = GUI.color;
-            if (EditorGUI.showMixedValue)
+            float thumbNext = thumbCur;
+            bool sliderMoved = false;
+            if (showSlider || isLayoutEvent)
             {
-                GUI.color = new Color(prevGuiColor.r, prevGuiColor.g, prevGuiColor.b, prevGuiColor.a * 0.45f);
+                Color prevGuiColor = GUI.color;
+                if (EditorGUI.showMixedValue)
+                {
+                    GUI.color = new Color(prevGuiColor.r, prevGuiColor.g, prevGuiColor.b, prevGuiColor.a * 0.45f);
+                }
+                EditorGUI.BeginChangeCheck();
+                thumbNext = GUI.HorizontalSlider(sliderRect, thumbCur, softMin, softMax);
+                sliderMoved = EditorGUI.EndChangeCheck();
+                GUI.color = prevGuiColor;
             }
-            EditorGUI.BeginChangeCheck();
-            float thumbNext = GUI.HorizontalSlider(sliderRect, thumbCur, softMin, softMax);
-            bool sliderMoved = EditorGUI.EndChangeCheck();
-            GUI.color = prevGuiColor;
+            else
+            {
+                // Keep IMGUI control-ID count AND hint hash strictly identical when narrow panel hides the slider track!
+                GUIUtility.GetControlID("Slider".GetHashCode(), FocusType.Passive);
+            }
 
             bool isCustomExtreme = !EditorGUI.showMixedValue && ((value < softMin - extremeEps) || (value > softMax + extremeEps));
             Color prevContentColor = GUI.contentColor;
@@ -265,8 +286,19 @@ namespace VRCSnow.Editor
             }
 
             EditorGUI.BeginChangeCheck();
+            GUI.SetNextControlName(fieldName);
             float typedVal = EditorGUI.FloatField(fieldRect, value);
             bool fieldEdited = EditorGUI.EndChangeCheck();
+
+            if (GUI.enabled
+                && Event.current != null
+                && Event.current.type == EventType.MouseDown
+                && Event.current.button == 0
+                && labelRect.Contains(Event.current.mousePosition))
+            {
+                EditorGUI.FocusTextInControl(fieldName);
+                Event.current.Use();
+            }
 
             GUI.contentColor = prevContentColor;
             EditorGUI.indentLevel = prevIndent;

@@ -220,7 +220,7 @@ inline float VRCSnow_EvalSingleOccExposure(float2 uv, float worldY, float bias, 
     {
         return 1.0;
     }
-    return saturate((worldY - (roofTopY - bias - softness)) / softness);
+    return saturate((worldY - (roofTopY - bias - softness)) / max(softness, 1e-4));
 }
 
 // ============================================================================
@@ -550,6 +550,13 @@ inline float VRCSnow_EvalFootprintSelfShadow(float3 worldPos, float3 lightDirWS,
         return 1.0;
     }
 
+    float yFade = 1.0 - smoothstep(1.2, 3.0, abs(worldPos.y - _UdonVRCSnow_TrailOrigin.y));
+    float w = weight * yFade * edgeFade;
+    if (w <= 0.01)
+    {
+        return 1.0;
+    }
+
     float2 lXZ = lightDirWS.xz;
     float lLen = length(lXZ);
     if (lLen <= 0.02)
@@ -557,24 +564,25 @@ inline float VRCSnow_EvalFootprintSelfShadow(float3 worldPos, float3 lightDirWS,
         return 1.0;
     }
     float2 marchDirUV = (lXZ / lLen) * invSpan;
+    // Compare in consistent weighted height space so boundary/Y fade never creates fake shadow ridges
     float curH = curRim * 0.34 - curPit;
     float lightSlope = max(0.30, lightDirWS.y);
 
     float occ = 0.0;
     // 3 micro-steps along sunlight direction to detect raised rim/wall blocking light into boot pit
-    float2 s1 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.055), 0.0, 0.0)).rg;
+    float2 s1 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.055), 0.0, 0.0)).rg * w;
     float h1 = s1.g * 0.34 - s1.r;
-    occ = max(occ, saturate((h1 - curH - 0.055 * lightSlope * 0.45) * 2.4));
+    occ = max(occ, saturate((h1 - curH - 0.055 * lightSlope * 0.45 * w) * 2.4));
 
-    float2 s2 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.130), 0.0, 0.0)).rg;
+    float2 s2 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.130), 0.0, 0.0)).rg * w;
     float h2 = s2.g * 0.34 - s2.r;
-    occ = max(occ, saturate((h2 - curH - 0.130 * lightSlope * 0.45) * 2.1));
+    occ = max(occ, saturate((h2 - curH - 0.130 * lightSlope * 0.45 * w) * 2.1));
 
-    float2 s3 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.220), 0.0, 0.0)).rg;
+    float2 s3 = tex2Dlod(_UdonVRCSnow_TrailTex, float4(saturate(uv + marchDirUV * 0.220), 0.0, 0.0)).rg * w;
     float h3 = s3.g * 0.34 - s3.r;
-    occ = max(occ, saturate((h3 - curH - 0.220 * lightSlope * 0.45) * 1.8));
+    occ = max(occ, saturate((h3 - curH - 0.220 * lightSlope * 0.45 * w) * 1.8));
 
-    return 1.0 - occ * 0.58 * weight * edgeFade;
+    return 1.0 - occ * 0.58 * w;
 }
 
 // ============================================================================

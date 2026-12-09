@@ -86,6 +86,12 @@ namespace VRCSnow.Editor
                 VRCSnowSceneViewPreview.MarkDirty();
                 SceneView.RepaintAll();
             }
+
+            VRCSnowControlPanelWindow[] panels = Resources.FindObjectsOfTypeAll<VRCSnowControlPanelWindow>();
+            for (int i = 0; i < panels.Length; i++)
+            {
+                if (panels[i] != null) panels[i].Repaint();
+            }
         }
 
         /// <summary>

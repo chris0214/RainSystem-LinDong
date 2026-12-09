@@ -18,6 +18,7 @@ namespace VRCSnow.Editor
     ///     non-uniform length scaling, natural empty gaps, and smooth curve-following vertex projection.
     ///   - Merges the entire eave curtain into ONE single low-DrawCall Mesh asset (1 Draw Call per eave!).
     /// </summary>
+    [Serializable]
     internal sealed class VRCSnowEaveIcicleDrawer
     {
         private enum CurveMode
@@ -38,41 +39,41 @@ namespace VRCSnow.Editor
 
         private static readonly GUIContent[] ModeItems =
         {
-            new GUIContent("两点弧线 (A → B)", "点选屋檐两端 A/B，支持直线屋檐、斜檐或拖动中点 M 贴合中式翘角弧檐。"),
-            new GUIContent("多点曲线 / 环形", "在场景中沿任意 L 形、折线、八角亭或整圈屋檐连续点选生成随机冰凌帘。")
+            new GUIContent("两点弧线", "选屋檐两端 A/B，可拖中点 M 调弧度。"),
+            new GUIContent("多点 / 环形", "沿折线或整圈屋檐连续点选。")
         };
 
-        private CurveMode _curveMode = CurveMode.TwoPointArc;
+        [SerializeField] private CurveMode _curveMode = CurveMode.TwoPointArc;
         private bool _pickModeActive;
-        private bool _showPreviewGizmo = true;
+        [SerializeField] private bool _showPreviewGizmo = true;
         private bool _hasPointA;
 
-        private Vector3 _pointA = new Vector3(-3.6f, 3.74f, -3.72f);
-        private Vector3 _pointB = new Vector3( 3.6f, 3.74f, -3.72f);
-        private float _arcVerticalArch = 0.0f;
-        private float _arcHorizontalBulge = 0.0f;
+        [SerializeField] private Vector3 _pointA = new Vector3(-3.6f, 3.74f, -3.72f);
+        [SerializeField] private Vector3 _pointB = new Vector3( 3.6f, 3.74f, -3.72f);
+        [SerializeField] private float _arcVerticalArch = 0.0f;
+        [SerializeField] private float _arcHorizontalBulge = 0.0f;
 
-        private readonly List<Vector3> _splinePoints = new List<Vector3>
+        [SerializeField] private List<Vector3> _splinePoints = new List<Vector3>
         {
             new Vector3(-3.6f, 3.74f, -3.72f),
             new Vector3( 0.0f, 3.74f, -3.72f),
             new Vector3( 3.6f, 3.74f, -3.72f)
         };
-        private bool _smoothSpline = false;
-        private bool _closedLoop = false;
+        [SerializeField] private bool _smoothSpline = false;
+        [SerializeField] private bool _closedLoop = false;
 
         // Randomized organic icicle curtain scatter controls
-        private float _density = 0.85f;            // 0.3=sparse natural clusters, 1.0=rich winter curtain, 1.4=heavy blizzard curtain
-        private float _lengthScale = 1.0f;         // Master icicle curtain vertical length multiplier
-        private float _lengthRandomness = 0.45f;   // Wild natural height variance across segments (0..0.7)
-        private float _cornerWeight = 0.55f;       // Extra heavy waterfall icicles near roof corners / drip chutes
-        private float _gapChance = 0.16f;          // Organic bare eave breathing gaps between clusters
-        private float _eaveOutwardOffset = 0.02f;
-        private bool _flipOutwardNormal = false;
-        private bool _allowSlopedEave = true;
-        private int _randomSeed = 2026153;
+        [SerializeField] private float _density = 0.85f;
+        [SerializeField] private float _lengthScale = 1.0f;
+        [SerializeField] private float _lengthRandomness = 0.45f;
+        [SerializeField] private float _cornerWeight = 0.55f;
+        [SerializeField] private float _gapChance = 0.16f;
+        [SerializeField] private float _eaveOutwardOffset = 0.02f;
+        [SerializeField] private bool _flipOutwardNormal = false;
+        [SerializeField] private bool _allowSlopedEave = true;
+        [SerializeField] private int _randomSeed = 2026153;
         private Transform _parentTransform;
-        private Material _customIcicleMaterial;
+        [SerializeField] private Material _customIcicleMaterial;
 
         private static int SolidRaycastMask => ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
 
@@ -329,7 +330,7 @@ namespace VRCSnow.Editor
             List<Vector3> outVerts = new List<Vector3>(8192);
             List<Vector3> outNorms = new List<Vector3>(8192);
             List<Vector2> outUVs   = new List<Vector2>(8192);
-            List<Vector3> outRoots = new List<Vector3>(8192);
+            List<Vector4> outRoots = new List<Vector4>(8192);
             List<int> outTris      = new List<int>(16384);
 
             // Pre-extract source arrays once
@@ -451,8 +452,9 @@ namespace VRCSnow.Editor
                     outVerts.Add(worldP - rootPos);
                     outNorms.Add(worldN);
                     outUVs.Add(i < suv.Length ? suv[i] : Vector2.zero);
-                    // Per-vertex exact eave attachment root (TEXCOORD1) -> zero horizontal drift when icicles melt!
-                    outRoots.Add((sp.WorldPos + sp.OutNormalXZ * outwardOffset) - rootPos);
+                    // Per-vertex exact eave attachment root (TEXCOORD1.xyz, w=2 sentinel avoids D3D11/DX12 IA w=1 default on 2D UV2!)
+                    Vector3 relRoot = (sp.WorldPos + sp.OutNormalXZ * outwardOffset) - rootPos;
+                    outRoots.Add(new Vector4(relRoot.x, relRoot.y, relRoot.z, 2f));
                 }
 
                 // Preserve outward-facing triangle winding under both X-mirroring AND tangent/outNormal basis handedness!
@@ -507,10 +509,10 @@ namespace VRCSnow.Editor
 
             if (!string.IsNullOrEmpty(saveAssetPath))
             {
-                string dir = Path.GetDirectoryName(saveAssetPath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                string dir = Path.GetDirectoryName(saveAssetPath)?.Replace('\\', '/');
+                if (!string.IsNullOrEmpty(dir))
                 {
-                    Directory.CreateDirectory(dir);
+                    EnsureAssetFolder(dir);
                 }
                 Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(saveAssetPath);
                 if (existing != null)
@@ -523,6 +525,22 @@ namespace VRCSnow.Editor
                 AssetDatabase.CreateAsset(combined, saveAssetPath);
             }
             return combined;
+        }
+
+        private static void EnsureAssetFolder(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath) || AssetDatabase.IsValidFolder(assetPath)) return;
+            string[] parts = assetPath.Split('/');
+            string cur = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = cur + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next))
+                {
+                    AssetDatabase.CreateFolder(cur, parts[i]);
+                }
+                cur = next;
+            }
         }
 
         public void DrawGUI()
@@ -542,6 +560,7 @@ namespace VRCSnow.Editor
                 }
                 _curveMode = (CurveMode)nextMode;
                 SceneView.RepaintAll();
+                GUIUtility.ExitGUI();
             }
             EditorGUILayout.EndHorizontal();
 
@@ -550,7 +569,7 @@ namespace VRCSnow.Editor
             EditorGUILayout.BeginHorizontal();
             string pickLabel = _curveMode == CurveMode.TwoPointArc
                 ? (_pickModeActive ? "正在点选 A → B（点击退出）" : "在场景中点选 A → B")
-                : (_pickModeActive ? "正在连续点选控制点（右键/Esc 结束）" : "在场景中连续点选屋檐");
+                : (_pickModeActive ? "点选中（右键/Esc 结束）" : "在场景中连续点选屋檐");
             bool nextPick = GUILayout.Toggle(_pickModeActive, pickLabel, EditorStyles.miniButtonLeft, GUILayout.Height(24f));
             if (nextPick != _pickModeActive)
             {
@@ -561,6 +580,7 @@ namespace VRCSnow.Editor
                     _showPreviewGizmo = true;
                 }
                 SceneView.RepaintAll();
+                GUIUtility.ExitGUI();
             }
 
             bool nextPreview = GUILayout.Toggle(_showPreviewGizmo, "预览线", EditorStyles.miniButtonRight, GUILayout.Width(58f), GUILayout.Height(24f));
@@ -574,8 +594,8 @@ namespace VRCSnow.Editor
             if (_pickModeActive)
             {
                 string hint = _curveMode == CurveMode.TwoPointArc
-                    ? (!_hasPointA ? "步骤 1/2：请在 Scene 视口左键点击屋檐起点 A（按 Esc 取消）。" : "步骤 2/2：请点击屋檐终点 B，随后可拖中点 M 贴合弧形屋檐。")
-                    : $"连续点选模式：左键沿屋檐添加控制点（当前 {_splinePoints.Count} 个），右键或 Esc 完成。";
+                    ? (!_hasPointA ? "步骤 1/2：在 Scene 视口左键点屋檐起点 A（Esc 取消）。" : "步骤 2/2：点屋檐终点 B，随后可拖中点 M 调弧度。")
+                    : $"连续点选：左键添加控制点（已选 {_splinePoints.Count} 个），右键或 Esc 结束。";
                 EditorGUILayout.LabelField(hint, VRCSnowEditorUI.WordWrapMiniStyle);
             }
 
@@ -587,8 +607,8 @@ namespace VRCSnow.Editor
             {
                 _pointA = EditorGUILayout.Vector3Field("起点 A", _pointA);
                 _pointB = EditorGUILayout.Vector3Field("终点 B", _pointB);
-                _arcVerticalArch = EditorGUILayout.Slider("竖向拱度 (m)", _arcVerticalArch, -3.5f, 3.5f);
-                _arcHorizontalBulge = EditorGUILayout.Slider("水平弧度 (m)", _arcHorizontalBulge, -6.0f, 6.0f);
+                _arcVerticalArch = VRCSnowEditorUI.DrawSoftSlider("竖向拱度 (m)", _arcVerticalArch, -4.0f, 4.0f, -8.0f, 8.0f);
+                _arcHorizontalBulge = VRCSnowEditorUI.DrawSoftSlider("水平弧度 (m)", _arcHorizontalBulge, -8.0f, 8.0f, -16.0f, 16.0f);
                 _allowSlopedEave = EditorGUILayout.Toggle("允许斜屋檐高差", _allowSlopedEave);
             }
             else
@@ -605,6 +625,7 @@ namespace VRCSnow.Editor
                     _pickModeActive = true;
                     _showPreviewGizmo = true;
                     SceneView.RepaintAll();
+                    GUIUtility.ExitGUI();
                 }
                 if (GUILayout.Button("反转顺序", EditorStyles.miniButtonRight) && _splinePoints.Count >= 2)
                 {
@@ -612,36 +633,36 @@ namespace VRCSnow.Editor
                     SceneView.RepaintAll();
                 }
                 EditorGUILayout.EndHorizontal();
-                _smoothSpline = EditorGUILayout.Toggle("Catmull-Rom 圆滑曲线", _smoothSpline);
+                _smoothSpline = EditorGUILayout.Toggle("平滑曲线", _smoothSpline);
                 using (new EditorGUI.DisabledScope(_splinePoints.Count < 3))
                 {
-                    _closedLoop = EditorGUILayout.Toggle("闭合环形（整圈凉亭）", _closedLoop);
+                    _closedLoop = EditorGUILayout.Toggle("闭合环形", _closedLoop);
                 }
             }
 
             List<EaveSample> samples = SampleCurvePoints();
             float totalArc = samples.Count > 1 ? samples[samples.Count - 1].ArcDist : 0f;
-            EditorGUILayout.LabelField($"屋檐弧长：{totalArc:F2} m（生成后自动合并为 1 个低 DrawCall 网格）", VRCSnowEditorUI.MiniMutedStyle);
+            EditorGUILayout.LabelField($"长度：{totalArc:F2} m（合并为单网格）", VRCSnowEditorUI.MiniMutedStyle);
 
             VRCSnowEditorUI.DrawDivider();
 
-            _density = EditorGUILayout.Slider(new GUIContent("冰凌散布密度", "越低越稀疏自然，越高越密集成片。"), _density, 0.35f, 1.50f);
-            _lengthScale = EditorGUILayout.Slider(new GUIContent("整体垂挂长度倍率", "控制冰凌帘整体垂落长度。"), _lengthScale, 0.45f, 1.85f);
-            _lengthRandomness = EditorGUILayout.Slider(new GUIContent("长短随机落差", "模拟现实融雪冰凌高低参差的极强随机感。"), _lengthRandomness, 0.0f, 0.68f);
-            _cornerWeight = EditorGUILayout.Slider(new GUIContent("檐角/排水口厚冰权重", "屋檐转角与排水汇流处自然垂挂更长更厚的大冰帘。"), _cornerWeight, 0.0f, 1.0f);
-            _gapChance = EditorGUILayout.Slider(new GUIContent("自然留白空隙概率", "随机留出未结冰的屋檐空隙，彻底消除机械重复感。"), _gapChance, 0.0f, 0.55f);
-            _eaveOutwardOffset = EditorGUILayout.Slider(new GUIContent("外推偏移 (m)", "沿屋檐外法线微调，贴合雪檐边缘不穿模。"), _eaveOutwardOffset, -0.15f, 0.30f);
+            _density = EditorGUILayout.Slider("冰凌密度", _density, 0.35f, 1.50f);
+            _lengthScale = EditorGUILayout.Slider("整体长度", _lengthScale, 0.45f, 1.85f);
+            _lengthRandomness = EditorGUILayout.Slider("长短随机", _lengthRandomness, 0.0f, 0.68f);
+            _cornerWeight = EditorGUILayout.Slider("檐角加重", _cornerWeight, 0.0f, 1.0f);
+            _gapChance = EditorGUILayout.Slider("留白空隙", _gapChance, 0.0f, 0.55f);
+            _eaveOutwardOffset = EditorGUILayout.Slider("外推偏移 (m)", _eaveOutwardOffset, -0.15f, 0.30f);
             _flipOutwardNormal = EditorGUILayout.Toggle("翻转朝向", _flipOutwardNormal);
 
             EditorGUILayout.BeginHorizontal();
-            _randomSeed = EditorGUILayout.IntField("随机分布种子", _randomSeed);
-            if (GUILayout.Button("换一批随机", EditorStyles.miniButton, GUILayout.Width(76f)))
+            _randomSeed = EditorGUILayout.IntField("随机种子", _randomSeed);
+            if (GUILayout.Button("换一批", EditorStyles.miniButton, GUILayout.Width(60f)))
             {
                 _randomSeed = UnityEngine.Random.Range(10000, 999999);
             }
             EditorGUILayout.EndHorizontal();
 
-            _parentTransform = (Transform)EditorGUILayout.ObjectField("挂靠父物体 (可选)", _parentTransform, typeof(Transform), true);
+            _parentTransform = (Transform)EditorGUILayout.ObjectField("父物体 (可选)", _parentTransform, typeof(Transform), true);
 
             if (EditorGUI.EndChangeCheck())
             {
@@ -651,9 +672,9 @@ namespace VRCSnow.Editor
             EditorGUILayout.EndVertical();
 
             EditorGUILayout.Space(4f);
-            using (new EditorGUI.DisabledScope(totalArc < 0.25f || samples.Count < 2))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || totalArc < 0.25f || samples.Count < 2))
             {
-                if (GUILayout.Button("沿屋檐生成随机融合冰凌帘（单 Mesh）", GUILayout.Height(28f)))
+                if (GUILayout.Button("生成屋檐冰凌", GUILayout.Height(28f)))
                 {
                     GenerateEaveIcicles(samples);
                     GUIUtility.ExitGUI();
@@ -669,7 +690,7 @@ namespace VRCSnow.Editor
             Material activeMat = _customIcicleMaterial != null ? _customIcicleMaterial : defaultMat;
             if (activeMat == null) return;
 
-            if (!VRCSnowEditorUI.DrawSectionHeader("PanelIcicleColor", "冰凌配色与材质外观（支持自定义颜色与独立材质）", true))
+            if (!VRCSnowEditorUI.DrawSectionHeader("PanelIcicleColor", "冰凌外观与配色", true))
             {
                 return;
             }
@@ -677,24 +698,35 @@ namespace VRCSnow.Editor
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
             EditorGUILayout.BeginHorizontal();
-            _customIcicleMaterial = (Material)EditorGUILayout.ObjectField(
-                new GUIContent("冰凌材质槽", "留空默认使用公用 M_VRCSnow_RefractiveIcicle；拖入或克隆独立材质可让不同屋檐拥有不同颜色。"),
+            bool hadCustomMat = _customIcicleMaterial != null;
+            Material nextCustom = (Material)EditorGUILayout.ObjectField(
+                new GUIContent("材质", "留空用公用材质；克隆独立材质可给单条屋檐单独改色。"),
                 _customIcicleMaterial, typeof(Material), false);
-            if (_customIcicleMaterial != null && GUILayout.Button("用默认", EditorStyles.miniButton, GUILayout.Width(52f)))
+            if (nextCustom != _customIcicleMaterial)
+            {
+                _customIcicleMaterial = nextCustom;
+                GUIUtility.ExitGUI();
+            }
+            if (hadCustomMat && GUILayout.Button("默认", EditorStyles.miniButton, GUILayout.Width(44f)))
             {
                 _customIcicleMaterial = null;
-                activeMat = defaultMat;
+                GUIUtility.ExitGUI();
             }
             EditorGUILayout.EndHorizontal();
 
+            bool isIcicleShader = activeMat != null && activeMat.shader != null && activeMat.shader.name == "VRCSnow/Props/RefractiveIcicle";
             bool isDefaultShared = (_customIcicleMaterial == null || _customIcicleMaterial == defaultMat);
-            EditorGUILayout.LabelField(
-                isDefaultShared
-                    ? "当前编辑公用冰凌材质（修改将同步影响所有使用默认材质的冰凌）。"
-                    : $"当前编辑独立冰凌材质：{activeMat.name}（仅影响使用此材质的屋檐）。",
-                VRCSnowEditorUI.MiniMutedStyle);
+            if (!isIcicleShader)
+            {
+                EditorGUILayout.LabelField("所选材质不是冰凌 Shader (VRCSnow/Props/RefractiveIcicle)，已禁用调参以防误改。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
+            }
+            else
+            {
+                EditorGUILayout.LabelField(
+                    isDefaultShared ? "当前编辑公用材质" : $"当前编辑独立材质：{activeMat.name}",
+                    VRCSnowEditorUI.MiniMutedStyle);
+            }
 
-            // Check if current Hierarchy selection is an icicle object
             Renderer selIcicleRenderer = null;
             if (Selection.activeGameObject != null)
             {
@@ -707,30 +739,37 @@ namespace VRCSnow.Editor
             }
 
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button(new GUIContent("克隆独立冰凌材质", "复制一份独立材质到 Materials/Converted/，让单条屋檐自由改色不串色。"), EditorStyles.miniButtonLeft))
+            using (new EditorGUI.DisabledScope(Application.isPlaying || !isIcicleShader))
             {
-                Material cloned = CloneCustomIcicleMaterial(activeMat);
-                if (cloned != null)
+                if (GUILayout.Button("克隆独立材质", EditorStyles.miniButtonLeft))
                 {
-                    _customIcicleMaterial = cloned;
-                    if (selIcicleRenderer != null)
+                    Material cloned = CloneCustomIcicleMaterial(activeMat);
+                    if (cloned != null)
                     {
-                        Undo.RecordObject(selIcicleRenderer, "Assign Custom Icicle Material");
-                        selIcicleRenderer.sharedMaterial = cloned;
-                        EditorUtility.SetDirty(selIcicleRenderer);
+                        _customIcicleMaterial = cloned;
+                        if (selIcicleRenderer != null)
+                        {
+                            Undo.RecordObject(selIcicleRenderer, "Assign Custom Icicle Material");
+                            selIcicleRenderer.sharedMaterial = cloned;
+                            EditorUtility.SetDirty(selIcicleRenderer);
+                        }
+                        SceneView.RepaintAll();
+                        GUIUtility.ExitGUI();
                     }
-                    SceneView.RepaintAll();
-                    GUIUtility.ExitGUI();
                 }
             }
             using (new EditorGUI.DisabledScope(selIcicleRenderer == null))
             {
-                if (GUILayout.Button(new GUIContent("吸取选中冰凌", "载入当前选中冰凌物体正在使用的材质。"), EditorStyles.miniButtonMid))
+                if (GUILayout.Button("吸取选中", EditorStyles.miniButtonMid))
                 {
                     _customIcicleMaterial = selIcicleRenderer.sharedMaterial;
                     activeMat = _customIcicleMaterial;
+                    GUIUtility.ExitGUI();
                 }
-                if (GUILayout.Button(new GUIContent("赋给选中冰凌", "将当前冰凌材质直接赋给场景中选中的冰凌物体。"), EditorStyles.miniButtonRight))
+            }
+            using (new EditorGUI.DisabledScope(selIcicleRenderer == null || !isIcicleShader))
+            {
+                if (GUILayout.Button("赋给选中", EditorStyles.miniButtonRight))
                 {
                     Undo.RecordObject(selIcicleRenderer, "Apply Icicle Material");
                     selIcicleRenderer.sharedMaterial = activeMat;
@@ -740,62 +779,65 @@ namespace VRCSnow.Editor
             }
             EditorGUILayout.EndHorizontal();
 
-            VRCSnowEditorUI.DrawDivider();
+            if (isIcicleShader)
+            {
+                VRCSnowEditorUI.DrawDivider();
 
-            EditorGUILayout.LabelField("一键冰凌色系预设：", EditorStyles.miniBoldLabel);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("清透冰蓝", EditorStyles.miniButtonLeft))
-            {
-                ApplyIcicleColorPreset(activeMat,
-                    new Color(0.76f, 0.90f, 1.00f, 1f),
-                    new Color(0.34f, 0.54f, 0.74f, 1f),
-                    new Color(0.92f, 0.96f, 1.00f, 1f),
-                    new Color(0.87f, 0.90f, 0.95f, 1f));
-            }
-            if (GUILayout.Button("纯白水晶", EditorStyles.miniButtonMid))
-            {
-                ApplyIcicleColorPreset(activeMat,
-                    new Color(0.95f, 0.97f, 1.00f, 1f),
-                    new Color(0.68f, 0.74f, 0.82f, 1f),
-                    new Color(0.98f, 0.99f, 1.00f, 1f),
-                    new Color(0.95f, 0.96f, 0.98f, 1f));
-            }
-            if (GUILayout.Button("暖灯琥珀", EditorStyles.miniButtonMid))
-            {
-                ApplyIcicleColorPreset(activeMat,
-                    new Color(1.00f, 0.89f, 0.74f, 1f),
-                    new Color(0.74f, 0.48f, 0.26f, 1f),
-                    new Color(1.00f, 0.95f, 0.88f, 1f),
-                    new Color(0.96f, 0.92f, 0.88f, 1f));
-            }
-            if (GUILayout.Button("极光翠青", EditorStyles.miniButtonMid))
-            {
-                ApplyIcicleColorPreset(activeMat,
-                    new Color(0.62f, 0.96f, 0.90f, 1f),
-                    new Color(0.18f, 0.58f, 0.62f, 1f),
-                    new Color(0.86f, 0.99f, 0.96f, 1f),
-                    new Color(0.85f, 0.93f, 0.94f, 1f));
-            }
-            if (GUILayout.Button("樱粉幻想", EditorStyles.miniButtonRight))
-            {
-                ApplyIcicleColorPreset(activeMat,
-                    new Color(1.00f, 0.80f, 0.89f, 1f),
-                    new Color(0.76f, 0.38f, 0.58f, 1f),
-                    new Color(1.00f, 0.93f, 0.96f, 1f),
-                    new Color(0.96f, 0.91f, 0.94f, 1f));
-            }
-            EditorGUILayout.EndHorizontal();
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("清透", EditorStyles.miniButtonLeft))
+                {
+                    ApplyIcicleColorPreset(activeMat,
+                        new Color(0.95f, 0.98f, 1.00f, 1f),
+                        new Color(0.54f, 0.68f, 0.82f, 1f),
+                        new Color(0.96f, 0.98f, 1.00f, 1f),
+                        new Color(0.94f, 0.96f, 0.98f, 1f));
+                }
+                if (GUILayout.Button("冰蓝", EditorStyles.miniButtonMid))
+                {
+                    ApplyIcicleColorPreset(activeMat,
+                        new Color(0.80f, 0.92f, 1.00f, 1f),
+                        new Color(0.32f, 0.56f, 0.78f, 1f),
+                        new Color(0.92f, 0.96f, 1.00f, 1f),
+                        new Color(0.90f, 0.94f, 0.98f, 1f));
+                }
+                if (GUILayout.Button("暖琥珀", EditorStyles.miniButtonMid))
+                {
+                    ApplyIcicleColorPreset(activeMat,
+                        new Color(1.00f, 0.90f, 0.76f, 1f),
+                        new Color(0.74f, 0.48f, 0.26f, 1f),
+                        new Color(1.00f, 0.95f, 0.88f, 1f),
+                        new Color(0.96f, 0.92f, 0.88f, 1f));
+                }
+                if (GUILayout.Button("翠青", EditorStyles.miniButtonMid))
+                {
+                    ApplyIcicleColorPreset(activeMat,
+                        new Color(0.68f, 0.96f, 0.91f, 1f),
+                        new Color(0.18f, 0.58f, 0.62f, 1f),
+                        new Color(0.88f, 0.99f, 0.96f, 1f),
+                        new Color(0.88f, 0.94f, 0.95f, 1f));
+                }
+                if (GUILayout.Button("樱粉", EditorStyles.miniButtonRight))
+                {
+                    ApplyIcicleColorPreset(activeMat,
+                        new Color(1.00f, 0.84f, 0.91f, 1f),
+                        new Color(0.76f, 0.38f, 0.58f, 1f),
+                        new Color(1.00f, 0.94f, 0.97f, 1f),
+                        new Color(0.96f, 0.92f, 0.94f, 1f));
+                }
+                EditorGUILayout.EndHorizontal();
 
-            EditorGUILayout.Space(2f);
-            DrawIcicleColorProp(activeMat, "_IceTint", "主体清透冰色", "冰凌折射主体的清透色调。");
-            DrawIcicleColorProp(activeMat, "_DeepRimTint", "厚冰边缘吸收色", "冰柱厚实边缘的比尔-朗伯深层吸收色。");
-            DrawIcicleColorProp(activeMat, "_CoreFrostTint", "内部霜芯气泡色", "冰柱内部冻结气泡与霜芯的颜色。");
-            DrawIcicleColorProp(activeMat, "_SnowCollarTint", "顶部雪融领口色", "冰凌贴近屋檐顶部挂雪融冰过渡区颜色。");
+                EditorGUILayout.Space(2f);
+                DrawIcicleColorProp(activeMat, "_IceTint", "冰体颜色", "冰凌主体的透明色调。");
+                DrawIcicleColorProp(activeMat, "_DeepRimTint", "边缘深色", "厚冰边缘的吸收色调。");
+                DrawIcicleColorProp(activeMat, "_CoreFrostTint", "内部霜芯色", "内部微弱气泡与白霜颜色。");
+                DrawIcicleColorProp(activeMat, "_SnowCollarTint", "顶部雪边色", "冰凌贴近屋檐顶部的小段挂雪色。");
 
-            VRCSnowEditorUI.DrawDivider();
-            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_CoreCloudiness", "内部霜芯乳白度", 0f, 0.95f, "控制内部冻霜不透明度（越低越像透明玻璃冰）。", 0f, 0.95f);
-            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_FresnelStrength", "镜面冰缘反光", 0f, 2.5f, "控制冰柱边缘湿润镜面高光；右侧可手输至 6.0。", 0f, 6.0f);
-            VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_SubsurfaceStrength", "逆光透亮辉光", 0f, 2.0f, "控制迎光/背光时的通透散射亮感；右侧可手输至 6.0。", 0f, 6.0f);
+                VRCSnowEditorUI.DrawDivider();
+                VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_RefractionStrength", "折射强度", 0f, 0.045f, "背景透过冰柱的弯曲折射强度；右侧可手输至 0.09。", 0f, 0.09f);
+                VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_CoreCloudiness", "内部霜芯", 0f, 0.95f, "越低越透明，越高越偏白霜。", 0f, 0.95f);
+                VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_FresnelStrength", "边缘反光", 0f, 2.5f, "右侧可手输至 6.0。", 0f, 6.0f);
+                VRCSnowEditorUI.DrawMatSoftSlider(activeMat, "_SubsurfaceStrength", "透亮背光", 0f, 2.0f, "右侧可手输至 6.0。", 0f, 6.0f);
+            }
 
             EditorGUILayout.EndVertical();
         }
@@ -831,10 +873,7 @@ namespace VRCSnow.Editor
         {
             if (source == null) return null;
             string outDir = VRCSnowAssetBuilder.MatDir + "/Converted";
-            if (!Directory.Exists(outDir))
-            {
-                Directory.CreateDirectory(outDir);
-            }
+            EnsureAssetFolder(outDir);
             string assetPath = AssetDatabase.GenerateUniqueAssetPath(outDir + "/M_VRCSnow_Icicle_Custom.mat");
             Material clone = new Material(source)
             {
@@ -879,10 +918,20 @@ namespace VRCSnow.Editor
                             ? (_hasPointA ? _pointA.y : 3.5f)
                             : (_splinePoints.Count > 0 ? _splinePoints[_splinePoints.Count - 1].y : 3.5f);
                         Plane fallbackPlane = new Plane(Vector3.up, new Vector3(0f, fallbackY, 0f));
-                        fallbackPlane.Raycast(ray, out float enter);
-                        hitPos = ray.GetPoint(Mathf.Clamp(enter, 1f, 80f));
+                        if (fallbackPlane.Raycast(ray, out float enter) && enter > 0.1f)
+                        {
+                            hitPos = ray.GetPoint(Mathf.Min(enter, 80f));
+                        }
+                        else
+                        {
+                            float fallbackDist = (sv != null && sv.camera != null)
+                                ? Mathf.Clamp(Vector3.Distance(sv.camera.transform.position, sv.pivot), 2f, 30f)
+                                : 8f;
+                            hitPos = ray.GetPoint(fallbackDist);
+                        }
                     }
 
+                    if (hostWindow != null) Undo.RecordObject(hostWindow, "Pick Eave Icicle Point");
                     if (_curveMode == CurveMode.TwoPointArc)
                     {
                         if (!_hasPointA)
@@ -915,6 +964,7 @@ namespace VRCSnow.Editor
                 Vector3 newB = Handles.PositionHandle(_pointB, Quaternion.identity);
                 if (EditorGUI.EndChangeCheck())
                 {
+                    if (hostWindow != null) Undo.RecordObject(hostWindow, "Move Eave Point");
                     _pointA = newA;
                     _pointB = newB;
                     if (hostWindow != null) hostWindow.Repaint();
@@ -927,6 +977,7 @@ namespace VRCSnow.Editor
                 Vector3 newMid = Handles.FreeMoveHandle(visMid, handleSz, Vector3.zero, Handles.SphereHandleCap);
                 if (EditorGUI.EndChangeCheck())
                 {
+                    if (hostWindow != null) Undo.RecordObject(hostWindow, "Bend Eave Midpoint");
                     ApplyVisualMidpointHandle(newMid);
                     if (hostWindow != null) hostWindow.Repaint();
                 }
@@ -942,6 +993,7 @@ namespace VRCSnow.Editor
                     Vector3 np = Handles.PositionHandle(_splinePoints[i], Quaternion.identity);
                     if (EditorGUI.EndChangeCheck())
                     {
+                        if (hostWindow != null) Undo.RecordObject(hostWindow, "Move Eave Spline Point");
                         _splinePoints[i] = np;
                         if (hostWindow != null) hostWindow.Repaint();
                     }
@@ -984,7 +1036,7 @@ namespace VRCSnow.Editor
                 : AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_RefractiveIcicle.mat");
             if (matIcicle == null)
             {
-                EditorUtility.DisplayDialog("VRCSnow", "未找到冰凌材质 M_VRCSnow_RefractiveIcicle.mat，请先执行一键生成核心资产。", "确定");
+                EditorUtility.DisplayDialog("VRCSnow", "未找到冰凌材质 M_VRCSnow_RefractiveIcicle.mat，请先重建核心资产。", "确定");
                 return;
             }
 
@@ -997,10 +1049,7 @@ namespace VRCSnow.Editor
             }
             rootPos /= samples.Count;
 
-            if (!Directory.Exists(GenMeshDir))
-            {
-                Directory.CreateDirectory(GenMeshDir);
-            }
+            EnsureAssetFolder(GenMeshDir);
             string meshPath = AssetDatabase.GenerateUniqueAssetPath($"{GenMeshDir}/Mesh_SnowEaveIcicles.asset");
             Mesh mesh = BuildRandomizedEaveIcicleMesh(
                 samples, rootPos, _eaveOutwardOffset, isClosed,
@@ -1039,7 +1088,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowEaveIcicleToolMenu
     {
-        [MenuItem("Tools/VRCSnow/屋檐冰凌拉线工具", false, 11)]
+        [MenuItem("Tools/VRCSnow/屋檐冰凌拉线工具", false, 12)]
         public static void OpenWindow()
         {
             VRCSnowControlPanelWindow.OpenTab(2);

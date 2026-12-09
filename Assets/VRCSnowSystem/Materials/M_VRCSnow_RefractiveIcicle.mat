@@ -12,8 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _LINKVRCSNOWWEATHER_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
@@ -34,22 +33,23 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _CoreCloudiness: 0.46
-    - _DetailNormalScale: 0.58
-    - _DetailTiling: 2.6
+    - _CoreCloudiness: 0.22
+    - _DetailNormalScale: 0.62
+    - _DetailTiling: 2.8
     - _FallbackFreeze: 0.88
-    - _FresnelStrength: 1.48
-    - _IceDispersion: 0.0012
+    - _FresnelStrength: 1.25
+    - _IceDispersion: 0.0014
+    - _InvertUVY: 0
     - _LinkVRCSnowWeather: 1
     - _MaxGrabHDR: 8
     - _MinIcicleScale: 0.25
-    - _RefractionStrength: 0.018
-    - _SnowCollarStrength: 0.68
-    - _SpecularStrength: 1.85
-    - _SubsurfaceStrength: 0.95
+    - _RefractionStrength: 0.026
+    - _SnowCollarStrength: 0.58
+    - _SpecularStrength: 1.6
+    - _SubsurfaceStrength: 0.82
     m_Colors:
-    - _CoreFrostTint: {r: 0.92, g: 0.96, b: 1, a: 1}
-    - _DeepRimTint: {r: 0.34, g: 0.54, b: 0.74, a: 1}
-    - _IceTint: {r: 0.76, g: 0.9, b: 1, a: 1}
-    - _SnowCollarTint: {r: 0.87, g: 0.9, b: 0.95, a: 1}
+    - _CoreFrostTint: {r: 0.96, g: 0.98, b: 1, a: 1}
+    - _DeepRimTint: {r: 0.54, g: 0.68, b: 0.82, a: 1}
+    - _IceTint: {r: 0.95, g: 0.98, b: 1, a: 1}
+    - _SnowCollarTint: {r: 0.94, g: 0.96, b: 0.98, a: 1}
   m_BuildTextureStacks: []

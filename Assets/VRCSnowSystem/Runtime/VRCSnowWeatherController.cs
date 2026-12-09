@@ -64,18 +64,18 @@ namespace VRCSnow
         public bool useOverheadOcclusion = true;
         public Camera occlusionDepthCamera;
         public RenderTexture occlusionDepthTexture;
-        public float occlusionCameraHeight = 36f;
-        public float occlusionOrthoSize = 48f;
-        public int occlusionResolution = 2048;
-        public float occlusionRefreshInterval = 0.15f;
+        [Min(4f)] public float occlusionCameraHeight = 64f;
+        [Min(2f)] public float occlusionOrthoSize = 48f;
+        [Min(64)] public int occlusionResolution = 2048;
+        [Min(0.02f)] public float occlusionRefreshInterval = 0.15f;
         [Tooltip("Static World Optimization: only re-render the depth camera on spawn, teleport, or moving beyond threshold (0 extra camera passes during normal walking!).")]
         public bool staticWorldOcclusion = true;
         [Tooltip("Lock overhead occlusion camera to a fixed world center so distant pavilions/buildings NEVER lose dry shelter when walking or zooming far away (ideal for worlds <= 96x96m).")]
         public bool lockOcclusionToWorldCenter = false;
         public Vector3 worldOcclusionCenter = Vector3.zero;
         [Range(2f, 28f)] public float staticOcclusionMoveThreshold = 14f;
-        public float occlusionSurfaceBias = 0.30f;
-        public float occlusionVerticalSoftness = 0.34f;
+        [Min(0f)] public float occlusionSurfaceBias = 0.30f;
+        [Min(0.01f)] public float occlusionVerticalSoftness = 0.34f;
 
         [Header("5b. Persistent Multiplayer Avatar-Snow Footprints & Puff")]
         public bool enableFootprints = true;
@@ -116,6 +116,7 @@ namespace VRCSnow
         [Tooltip("Local per-player performance tier (NEVER synced): 0=Ultra, 1=Balanced, 2=VR Lite")]
         [Range(0, 2)] public int qualityTier = 0;
 
+#if UNITY_EDITOR
         // Editor Play-Mode sky material snapshot (restores original skybox cleanly on Play exit)
         private Material _modifiedSkySnapshotMat;
         private bool _hasSkySnapshot;
@@ -123,6 +124,7 @@ namespace VRCSnow
         private float _origSkyCoverage;
         private Vector4 _origSkyPrecip;
         private Color _origSkyCloudTint;
+#endif
 
         // Multiplayer Manual-Synced Weather State (0 continuous bandwidth; syncs only on change)
         [UdonSynced] private float _syncedSnowIntensity = 0.82f;
@@ -159,10 +161,14 @@ namespace VRCSnow
         private float _lastSnappedY = -99999f;
         private float _lastSnappedZ = -99999f;
         private float _lastCapturedOrthoSize = -1f;
+        private float _lastCapturedCameraHeight = -1f;
+        private float _lastCapturedFarClip = 200f;
+        private Vector3 _lastCapturedWorldCenter;
         private bool _lastCapturedLockCenter;
         private Vector3 _committedCaptureOrigin;
         private bool _hasCommittedOrigin;
         private bool _cameraRenderedThisFrame;
+        private bool _pendingForcedCapture;
         private int _captureRenderFrame = -1;
         private int _startFrameCount = -1;
         private bool _didPostSpawnCapture;
@@ -418,10 +424,6 @@ namespace VRCSnow
         /// </summary>
         public void ApplySyncedEditorState()
         {
-            if (cloudSkySyncMode == 2 && targetSnowIntensity > 0.001f)
-            {
-                // Keep manual Play Mode overrides unless user explicitly keeps Follow CloudSky
-            }
             ApplyQualityTierInternal();
             if (useOverheadOcclusion)
             {
@@ -493,8 +495,13 @@ namespace VRCSnow
             {
                 occlusionDepthTexture = occlusionDepthCamera.targetTexture;
             }
+            float safeHeight = Mathf.Max(4f, occlusionCameraHeight);
+            float safeOrtho = Mathf.Max(2f, occlusionOrthoSize);
             occlusionDepthCamera.orthographic = true;
-            occlusionDepthCamera.orthographicSize = occlusionOrthoSize;
+            occlusionDepthCamera.orthographicSize = safeOrtho;
+            float targetFar = Mathf.Max(200f, safeHeight + 120f);
+            occlusionDepthCamera.farClipPlane = Mathf.Max(occlusionDepthCamera.farClipPlane, targetFar);
+            _lastCapturedFarClip = occlusionDepthCamera.farClipPlane;
             occlusionDepthCamera.depth = -100f;
             if (occlusionDepthTexture != null)
             {
@@ -504,10 +511,10 @@ namespace VRCSnow
             occlusionDepthCamera.clearFlags = CameraClearFlags.Depth;
             occlusionDepthCamera.useOcclusionCulling = false;
             occlusionDepthCamera.stereoTargetEye = StereoTargetEyeMask.None;
-            // Strictly exclude TransparentFX(1), Water(4), UI, Avatar/Player/Pickup/Mirror layers so water GrabPass & players NEVER interfere!
-            int excludedLayers = (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10)
+            // Exclude TransparentFX(1), Water(4), UI(5), Avatar/Player/Pickup/Mirror layers; explicitly include Layer 2 (IgnoreRaycast) for upgraded scenes!
+            int excludedLayers = (1 << 1) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10)
                                | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19);
-            occlusionDepthCamera.cullingMask &= ~excludedLayers;
+            occlusionDepthCamera.cullingMask = (occlusionDepthCamera.cullingMask | (1 << 2)) & ~excludedLayers;
             occlusionDepthCamera.enabled = false;
             _cameraRenderedThisFrame = false;
         }
@@ -664,6 +671,7 @@ namespace VRCSnow
             }
             else if (cloudSkySyncMode == 1)
             {
+                #if UNITY_EDITOR
                 if (!_hasSkySnapshot || _modifiedSkySnapshotMat != sky)
                 {
                     _modifiedSkySnapshotMat = sky;
@@ -673,6 +681,7 @@ namespace VRCSnow
                     if (_skyIsFullCloudSky) _origSkyPrecip = sky.GetVector("_WeatherPrecip");
                     if (_skyHasCloudTint) _origSkyCloudTint = sky.GetColor("_CloudTint");
                 }
+                #endif
 
                 float windMag = Mathf.Sqrt(_currentWind.x * _currentWind.x + _currentWind.z * _currentWind.z);
                 float wx = windMag > 0.05f ? (_currentWind.x / windMag) : 0.8f;
@@ -738,16 +747,18 @@ namespace VRCSnow
                 return;
             }
 
+            float safeHeight = Mathf.Max(4f, occlusionCameraHeight);
+            float safeOrtho = Mathf.Max(2f, occlusionOrthoSize);
             int res = (occlusionDepthTexture.width > 0) ? occlusionDepthTexture.width : Mathf.Max(32, occlusionResolution);
-            float diameter = Mathf.Max(2f, occlusionOrthoSize * 2f);
+            float diameter = Mathf.Max(2f, safeOrtho * 2f);
             float texelSize = diameter / res;
 
             Vector3 occFocus = lockOcclusionToWorldCenter ? worldOcclusionCenter : headPos;
             float snappedX = Mathf.Round(occFocus.x / texelSize) * texelSize;
             float snappedZ = Mathf.Round(occFocus.z / texelSize) * texelSize;
             float snappedY = lockOcclusionToWorldCenter
-                ? (worldOcclusionCenter.y + occlusionCameraHeight)
-                : (Mathf.Round(headPos.y * 0.5f) * 2.0f + occlusionCameraHeight);
+                ? (worldOcclusionCenter.y + safeHeight)
+                : (Mathf.Round(headPos.y * 0.5f) * 2.0f + safeHeight);
 
             _occTimer += Time.deltaTime;
             float dxSnap = Mathf.Abs(snappedX - _lastSnappedX);
@@ -761,16 +772,23 @@ namespace VRCSnow
                 _didPostSpawnCapture = true;
             }
 
-            bool occSettingsChanged = (Mathf.Abs(occlusionOrthoSize - _lastCapturedOrthoSize) > 0.05f) || (lockOcclusionToWorldCenter != _lastCapturedLockCenter);
+            float targetFar = Mathf.Max(200f, safeHeight + 120f);
+            float requiredFar = Mathf.Max(occlusionDepthCamera.farClipPlane, targetFar);
+            bool centerMoved = lockOcclusionToWorldCenter && ((worldOcclusionCenter - _lastCapturedWorldCenter).sqrMagnitude > 0.01f);
+            bool occSettingsChanged = (Mathf.Abs(safeOrtho - _lastCapturedOrthoSize) > 0.05f)
+                                   || (Mathf.Abs(safeHeight - _lastCapturedCameraHeight) > 0.05f)
+                                   || (Mathf.Abs(requiredFar - _lastCapturedFarClip) > 0.5f)
+                                   || (lockOcclusionToWorldCenter != _lastCapturedLockCenter)
+                                   || centerMoved;
             bool needsCapture;
-            if (forceSnapshot || !_hasCommittedOrigin || postSpawnTrigger || occSettingsChanged)
+            if (forceSnapshot || _pendingForcedCapture || !_hasCommittedOrigin || postSpawnTrigger || occSettingsChanged)
             {
                 needsCapture = true;
             }
             else if (staticWorldOcclusion)
             {
                 // Static architectural world mode: zero extra camera passes until player moves beyond safe margin!
-                float safeMargin = Mathf.Clamp(staticOcclusionMoveThreshold, 2f, Mathf.Max(2f, occlusionOrthoSize * 0.65f));
+                float safeMargin = Mathf.Clamp(staticOcclusionMoveThreshold, 2f, Mathf.Max(2f, safeOrtho * 0.65f));
                 needsCapture = (dxSnap >= safeMargin || dzSnap >= safeMargin || dySnap >= 4.0f);
             }
             else
@@ -779,34 +797,46 @@ namespace VRCSnow
                 needsCapture = (movedCell || _occTimer >= occlusionRefreshInterval);
             }
 
-            if (needsCapture && !_cameraRenderedThisFrame)
+            if (needsCapture)
             {
-                _occTimer = 0f;
-                _lastSnappedX = snappedX;
-                _lastSnappedY = snappedY;
-                _lastSnappedZ = snappedZ;
-                _lastCapturedOrthoSize = occlusionOrthoSize;
-                _lastCapturedLockCenter = lockOcclusionToWorldCenter;
-
-                // Keep camera ortho size & RT synced if edited dynamically at runtime
-                occlusionDepthCamera.orthographicSize = occlusionOrthoSize;
-                if (occlusionDepthCamera.targetTexture != occlusionDepthTexture)
+                if (_cameraRenderedThisFrame)
                 {
-                    occlusionDepthCamera.targetTexture = occlusionDepthTexture;
+                    if (forceSnapshot || occSettingsChanged) _pendingForcedCapture = true;
                 }
+                else
+                {
+                    _pendingForcedCapture = false;
+                    _occTimer = 0f;
+                    _lastSnappedX = snappedX;
+                    _lastSnappedY = snappedY;
+                    _lastSnappedZ = snappedZ;
+                    _lastCapturedOrthoSize = safeOrtho;
+                    _lastCapturedCameraHeight = safeHeight;
+                    _lastCapturedWorldCenter = worldOcclusionCenter;
+                    _lastCapturedLockCenter = lockOcclusionToWorldCenter;
 
-                Vector3 snapOrigin = new Vector3(snappedX, snappedY, snappedZ);
-                Transform camTr = occlusionDepthCamera.transform;
-                camTr.position = snapOrigin;
-                camTr.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    // Keep camera ortho size, farClipPlane & RT synced if edited dynamically at runtime
+                    occlusionDepthCamera.orthographicSize = safeOrtho;
+                    occlusionDepthCamera.farClipPlane = requiredFar;
+                    _lastCapturedFarClip = requiredFar;
+                    if (occlusionDepthCamera.targetTexture != occlusionDepthTexture)
+                    {
+                        occlusionDepthCamera.targetTexture = occlusionDepthTexture;
+                    }
 
-                // Depth camera (depth = -100) renders BEFORE Main Camera (depth = 0) on this exact frame!
-                _committedCaptureOrigin = snapOrigin;
-                _hasCommittedOrigin = true;
+                    Vector3 snapOrigin = new Vector3(snappedX, snappedY, snappedZ);
+                    Transform camTr = occlusionDepthCamera.transform;
+                    camTr.position = snapOrigin;
+                    camTr.rotation = Quaternion.Euler(90f, 0f, 0f);
 
-                occlusionDepthCamera.enabled = true;
-                _cameraRenderedThisFrame = true;
-                _captureRenderFrame = Time.frameCount;
+                    // Depth camera (depth = -100) renders BEFORE Main Camera (depth = 0) on this exact frame!
+                    _committedCaptureOrigin = snapOrigin;
+                    _hasCommittedOrigin = true;
+
+                    occlusionDepthCamera.enabled = true;
+                    _cameraRenderedThisFrame = true;
+                    _captureRenderFrame = Time.frameCount;
+                }
             }
         }
 
@@ -816,8 +846,9 @@ namespace VRCSnow
             {
                 int rayMask = (occlusionDepthCamera != null)
                     ? occlusionDepthCamera.cullingMask
-                    : ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
-                if (Physics.Raycast(worldPos + new Vector3(0f, 0.45f, 0f), Vector3.up, 28f, rayMask))
+                    : ~((1 << 1) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+                float rayHeight = Mathf.Max(28f, occlusionCameraHeight);
+                if (Physics.Raycast(worldPos + new Vector3(0f, 0.45f, 0f), Vector3.up, rayHeight, rayMask, QueryTriggerInteraction.Ignore))
                 {
                     return false;
                 }
@@ -963,18 +994,26 @@ namespace VRCSnow
                 Vector3 fwd = rootRot * Vector3.forward;
                 if (horizSpeed < 0.15f)
                 {
-                    // Standing still: stamp cleanly once per stop (not 60x/sec) with natural +-14.5cm stance & slight toe-out
-                    float idleDistSq = _hasLastLeftStamp
-                        ? ((rootPos.x - _lastLeftStampPos.x) * (rootPos.x - _lastLeftStampPos.x) + (rootPos.z - _lastLeftStampPos.z) * (rootPos.z - _lastLeftStampPos.z))
-                        : 999f;
-                    if (!_hasLastLeftStamp || idleDistSq >= 0.04f)
+                    if (isLocal)
                     {
-                        Vector3 fL = rootPos - right * 0.145f;
-                        Vector3 fR = rootPos + right * 0.145f;
-                        if (slotIdx < 8) { _stampSlots[slotIdx] = new Vector4(fL.x, yawRad - 0.07f, fL.z, rad); slotIdx++; }
-                        if (slotIdx < 8) { _stampSlots[slotIdx] = new Vector4(fR.x, yawRad + 0.07f, fR.z, rad); slotIdx++; }
-                        _lastLeftStampPos = rootPos;
-                        _hasLastLeftStamp = true;
+                        // Standing still: stamp cleanly once per stop (not 60x/sec) with natural +-14.5cm stance & slight toe-out
+                        float idleDistSq = _hasLastLeftStamp
+                            ? ((rootPos.x - _lastLeftStampPos.x) * (rootPos.x - _lastLeftStampPos.x) + (rootPos.z - _lastLeftStampPos.z) * (rootPos.z - _lastLeftStampPos.z))
+                            : 999f;
+                        if (!_hasLastLeftStamp || idleDistSq >= 0.04f)
+                        {
+                            Vector3 fL = rootPos - right * 0.145f;
+                            Vector3 fR = rootPos + right * 0.145f;
+                            if (slotIdx < 8) { _stampSlots[slotIdx] = new Vector4(fL.x, yawRad - 0.07f, fL.z, rad); slotIdx++; }
+                            if (slotIdx < 8) { _stampSlots[slotIdx] = new Vector4(fR.x, yawRad + 0.07f, fR.z, rad); slotIdx++; }
+                            _lastLeftStampPos = rootPos;
+                            _hasLastLeftStamp = true;
+                        }
+                    }
+                    else
+                    {
+                        Vector3 fL = rootPos - right * 0.12f;
+                        if (slotIdx < 8) { _stampSlots[slotIdx] = new Vector4(fL.x, yawRad, fL.z, rad); slotIdx++; }
                     }
                 }
                 else if (isLocal)
@@ -1301,13 +1340,15 @@ namespace VRCSnow
             if (useOverheadOcclusion && occlusionDepthCamera != null && occlusionDepthTexture != null && _hasCommittedOrigin)
             {
                 Vector3 camPos = _committedCaptureOrigin;
-                float invDiam = 1.0f / Mathf.Max(2.0f, occlusionOrthoSize * 2.0f);
+                float capturedOrtho = (_lastCapturedOrthoSize > 0f) ? _lastCapturedOrthoSize : Mathf.Max(2.0f, occlusionOrthoSize);
+                float invDiam = 1.0f / Mathf.Max(2.0f, capturedOrtho * 2.0f);
+                float capturedFar = (_lastCapturedFarClip > 1f) ? _lastCapturedFarClip : occlusionDepthCamera.farClipPlane;
                 VRCShader.SetGlobalVector(_idOccOrigin, new Vector4(camPos.x, camPos.y, camPos.z, invDiam));
                 VRCShader.SetGlobalVector(_idOccRange, new Vector4(
                     occlusionDepthCamera.nearClipPlane,
-                    occlusionDepthCamera.farClipPlane,
-                    occlusionSurfaceBias,
-                    occlusionVerticalSoftness));
+                    capturedFar,
+                    Mathf.Max(0f, occlusionSurfaceBias),
+                    Mathf.Max(0.01f, occlusionVerticalSoftness)));
                 VRCShader.SetGlobalTexture(_idOccDepthTex, occlusionDepthTexture);
                 float rtW = Mathf.Max(1f, (float)occlusionDepthTexture.width);
                 float rtH = Mathf.Max(1f, (float)occlusionDepthTexture.height);
@@ -1351,7 +1392,8 @@ namespace VRCSnow
         }
 
         // ====================================================================
-        // Public Integration API (Also callable via Udon SendCustomEvent!)
+        // Public Integration API (Zero-argument methods callable via Udon SendCustomEvent;
+        // parameterized methods callable directly from UdonSharp scripts!)
         // ====================================================================
         public void SetWeatherState(
             float snowIntensity,
@@ -1410,13 +1452,13 @@ namespace VRCSnow
         public void ApplyCoverPatchy()
         {
             deepSnowDepthMeters = 0.0f;
-            SetSnowCoverageAndThickness(0.95f, 0.72f);
+            SetSnowCoverageAndThickness(1.00f, 0.80f);
         }
 
         public void ApplyCoverFullBlanket()
         {
             deepSnowDepthMeters = 0.0f;
-            SetSnowCoverageAndThickness(1.78f, 1.55f);
+            SetSnowCoverageAndThickness(1.80f, 1.55f);
         }
 
         public void SetDeepSnowSettings(float depthMeters, int walkMode)

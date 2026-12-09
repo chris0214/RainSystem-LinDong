@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.2.1";
+        public const string ReleaseVersion = "v1.2.2";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";
@@ -231,25 +231,27 @@ namespace VRCSnow.Editor
                 if (winNorm != null) m.SetTexture("_IceNormalTex", winNorm);
                 m.enableInstancing = false;
                 m.SetFloat("_IceTiling", 0.85f);
-                m.SetFloat("_IceDetailScale", 2.35f);
-                m.SetFloat("_IceParallaxDepth", 0.024f);
-                m.SetColor("_GlassTint", new Color(0.95f, 0.99f, 1.0f, 1f));
-                m.SetColor("_IceDeepTint", new Color(0.76f, 0.90f, 0.99f, 1f));
-                m.SetColor("_FrostColor", new Color(0.94f, 0.98f, 1.0f, 1f));
-                m.SetFloat("_FrostAmount", 0.90f);
-                m.SetFloat("_MinFrostBase", 0.58f);
-                m.SetFloat("_IceVariation", 0.45f);
-                m.SetFloat("_CrustDetail", 0.88f);
-                m.SetFloat("_BeadStrength", 0.65f);
-                m.SetFloat("_NormalStrength", 0.82f);
-                m.SetFloat("_RefractionStrength", 0.0135f);
-                m.SetFloat("_BlurStrength", 0.0062f);
-                m.SetFloat("_IceDispersion", 0.0f);
-                m.SetFloat("_FrostOpacity", 0.16f);
-                m.SetFloat("_BacklitTranslucency", 0.42f);
-                m.SetFloat("_GlassReflection", 0.62f);
-                m.SetFloat("_FresnelStrength", 0.45f);
-                m.SetFloat("_SparkleStrength", 0.86f);
+                m.SetFloat("_IceDetailScale", 2.60f);
+                m.SetFloat("_IceParallaxDepth", 0.016f);
+                m.SetColor("_GlassTint", new Color(1.0f, 1.0f, 1.0f, 1f));
+                m.SetColor("_IceDeepTint", new Color(0.96f, 0.98f, 1.0f, 1f));
+                m.SetColor("_FrostColor", new Color(0.97f, 0.98f, 0.99f, 1f));
+                m.SetFloat("_FrostAmount", 0.62f);
+                m.SetFloat("_MinFrostBase", 0.25f);
+                m.SetFloat("_IceVariation", 0.88f);
+                m.SetFloat("_EdgeFrostBias", 0.58f);
+                m.SetFloat("_UsePaneUVEdge", 1.0f);
+                m.SetFloat("_CrustDetail", 1.05f);
+                m.SetFloat("_BeadStrength", 0.72f);
+                m.SetFloat("_NormalStrength", 0.92f);
+                m.SetFloat("_RefractionStrength", 0.020f);
+                m.SetFloat("_BlurStrength", 0.0052f);
+                m.SetFloat("_IceDispersion", 0.0003f);
+                m.SetFloat("_FrostOpacity", 0.24f);
+                m.SetFloat("_BacklitTranslucency", 0.24f);
+                m.SetFloat("_GlassReflection", 0.36f);
+                m.SetFloat("_FresnelStrength", 0.22f);
+                m.SetFloat("_SparkleStrength", 0.72f);
                 m.SetFloat("_MaxGrabHDR", 6.0f);
                 m.SetFloat("_RandomSeed", 13.7f);
                 m.SetFloat("_LinkVRCSnowWeather", 1.0f);
@@ -259,33 +261,36 @@ namespace VRCSnow.Editor
             {
                 if (groundIceN != null) m.SetTexture("_IceNormalTex", groundIceN);
                 if (groundIceMasks != null) m.SetTexture("_IceMasksTex", groundIceMasks);
-                m.SetColor("_IceTint", new Color(0.76f, 0.90f, 1.0f, 1f));
-                m.SetColor("_DeepRimTint", new Color(0.34f, 0.54f, 0.74f, 1f));
-                m.SetColor("_CoreFrostTint", new Color(0.92f, 0.96f, 1.0f, 1f));
-                m.SetColor("_SnowCollarTint", new Color(0.87f, 0.90f, 0.95f, 1f));
-                m.SetFloat("_DetailTiling", 2.6f);
-                m.SetFloat("_DetailNormalScale", 0.58f);
-                m.SetFloat("_RefractionStrength", 0.018f);
-                m.SetFloat("_IceDispersion", 0.0012f);
-                m.SetFloat("_CoreCloudiness", 0.46f);
-                m.SetFloat("_SnowCollarStrength", 0.68f);
-                m.SetFloat("_FresnelStrength", 1.48f);
-                m.SetFloat("_SpecularStrength", 1.85f);
-                m.SetFloat("_SubsurfaceStrength", 0.95f);
+                m.SetColor("_IceTint", new Color(0.95f, 0.98f, 1.0f, 1f));
+                m.SetColor("_DeepRimTint", new Color(0.54f, 0.68f, 0.82f, 1f));
+                m.SetColor("_CoreFrostTint", new Color(0.96f, 0.98f, 1.0f, 1f));
+                m.SetColor("_SnowCollarTint", new Color(0.94f, 0.96f, 0.98f, 1f));
+                m.SetFloat("_DetailTiling", 2.8f);
+                m.SetFloat("_DetailNormalScale", 0.62f);
+                m.SetFloat("_RefractionStrength", 0.026f);
+                m.SetFloat("_IceDispersion", 0.0014f);
+                m.SetFloat("_CoreCloudiness", 0.22f);
+                m.SetFloat("_SnowCollarStrength", 0.58f);
+                m.SetFloat("_FresnelStrength", 1.25f);
+                m.SetFloat("_SpecularStrength", 1.60f);
+                m.SetFloat("_SubsurfaceStrength", 0.82f);
                 m.SetFloat("_MaxGrabHDR", 8.0f);
                 m.SetFloat("_LinkVRCSnowWeather", 1.0f);
+                m.SetFloat("_InvertUVY", 0.0f);
                 m.SetFloat("_MinIcicleScale", 0.25f);
                 m.SetFloat("_FallbackFreeze", 0.88f);
             });
 
             Material matNoSnowBlocker = CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_NoSnowBlocker.mat", "VRCSnow/Utility/NoSnowBlocker", m =>
             {
+                m.enableInstancing = true;
                 m.SetColor("_EditorColor", new Color(0.38f, 0.82f, 1.0f, 0.16f));
                 m.SetColor("_EditorEdgeColor", new Color(0.58f, 0.92f, 1.0f, 0.78f));
             });
 
             CreateOrUpdateMaterial(MatDir + "/M_VRCSnow_SnowOverlay.mat", "VRCSnow/Overlay/SnowAccumOverlay", m =>
             {
+                m.enableInstancing = true;
                 if (surfaceMasks != null) m.SetTexture("_SnowMaskTex", surfaceMasks);
                 if (surfaceNormal != null) m.SetTexture("_SnowNormalTex", surfaceNormal);
                 if (powderMicroN != null) m.SetTexture("_SnowPowderNormalTex", powderMicroN);
@@ -299,10 +304,10 @@ namespace VRCSnow.Editor
                 m.SetFloat("_SlopeCutoff", 0.28f);
                 m.SetFloat("_SlopeFalloff", 0.32f);
                 m.SetFloat("_WindBuildupMul", 0.85f);
-                m.SetFloat("_TransitionSharpness", 5.4f);
                 m.SetFloat("_BreakupIntensity", 0.56f);
                 m.SetFloat("_CreviceFill", 0.55f);
                 ApplyCalibratedMatteSnowProps(m, false);
+                m.SetFloat("_TransitionSharpness", 5.4f);
                 m.SetFloat("_ContactEdgeDarken", 0.38f);
                 m.SetFloat("_FootprintStrength", 0.85f);
             });
@@ -543,13 +548,18 @@ namespace VRCSnow.Editor
                 rt.wrapMode = TextureWrapMode.Clamp;
                 AssetDatabase.CreateAsset(rt, path);
             }
-            else if (rt.width != 2048 || rt.height != 2048)
+            else if (rt.width != 2048 || rt.height != 2048
+                  || rt.format != RenderTextureFormat.Depth
+                  || rt.depth < 24
+                  || rt.antiAliasing != 1
+                  || rt.filterMode != FilterMode.Point)
             {
                 rt.Release();
                 rt.width = 2048;
                 rt.height = 2048;
                 rt.depth = 24;
                 rt.format = RenderTextureFormat.Depth;
+                rt.antiAliasing = 1;
                 rt.filterMode = FilterMode.Point;
                 rt.wrapMode = TextureWrapMode.Clamp;
                 rt.Create();
@@ -1023,13 +1033,13 @@ namespace VRCSnow.Editor
                 // 1. Overhead Orthographic Roof-Occlusion Camera (2048x2048 covering 96x96m @ 4.68cm/texel!)
                 GameObject occGO = new GameObject("OverheadOcclusionCamera");
                 occGO.transform.SetParent(root.transform, false);
-                occGO.transform.localPosition = new Vector3(0f, 36f, 0f);
+                occGO.transform.localPosition = new Vector3(0f, 64f, 0f);
                 occGO.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
                 Camera occCam = occGO.AddComponent<Camera>();
                 occCam.orthographic = true;
                 occCam.orthographicSize = 48f;
                 occCam.nearClipPlane = 0.5f;
-                occCam.farClipPlane = 140f;
+                occCam.farClipPlane = 200f;
                 occCam.clearFlags = CameraClearFlags.Depth;
                 occCam.depth = -100f;
                 occCam.targetTexture = depthRT;
@@ -1037,8 +1047,9 @@ namespace VRCSnow.Editor
                 occCam.allowMSAA = false;
                 occCam.useOcclusionCulling = false;
                 occCam.stereoTargetEye = StereoTargetEyeMask.None;
-                // Exclude TransparentFX(1), IgnoreRaycast(2), Water(4), UI(5), Player(9), PlayerLocal(10), UiMenu(12), Pickup(13/14), Stereo(15/16), Mirror(18), InternalUI(19)
-                occCam.cullingMask = ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
+                // Exclude TransparentFX(1), Water(4), UI(5), Player(9), PlayerLocal(10), UiMenu(12), Pickup(13/14), Stereo(15/16), Mirror(18), InternalUI(19)
+                // Note: Layer 2 (IgnoreRaycast) stays INCLUDED so non-collidable decorative roofs still block snow!
+                occCam.cullingMask = ~((1 << 1) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
                 occCam.enabled = false;
 
                 // 2. Camera-Following Snow Rig Anchor (Layer 1 TransparentFX so depth camera never self-occludes!)
@@ -1200,7 +1211,7 @@ namespace VRCSnow.Editor
                 // Wire all controller references
                 ctrl.occlusionDepthCamera = occCam;
                 ctrl.occlusionDepthTexture = depthRT;
-                ctrl.occlusionCameraHeight = 36f;
+                ctrl.occlusionCameraHeight = 64f;
                 ctrl.occlusionOrthoSize = 48f;
                 ctrl.occlusionResolution = 2048;
                 ctrl.staticWorldOcclusion = true;
@@ -1267,6 +1278,9 @@ namespace VRCSnow.Editor
                     if (blockerMat != null) mr.sharedMaterial = blockerMat;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     mr.receiveShadows = false;
+                    mr.lightProbeUsage = LightProbeUsage.Off;
+                    mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                    mr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
                 }
                 PrefabUtility.SaveAsPrefabAsset(root, NoSnowBlockerPrefabPath);
             }

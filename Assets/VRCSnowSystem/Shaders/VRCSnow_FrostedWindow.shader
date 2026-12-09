@@ -2,44 +2,44 @@ Shader "VRCSnow/Props/FrostedWindow"
 {
     Properties
     {
-        [NoScaleOffset] _IceMasksTex ("2048px HD Frozen Ice Masks (R:Thickness G:FineCrust B:MicroBeads A:Sparkle)", 2D) = "gray" {}
-        [NoScaleOffset] [Normal] _IceNormalTex ("2048px HD Frozen Ice Surface Normal", 2D) = "bump" {}
+        [NoScaleOffset] _IceMasksTex ("Ice Masks (R:Thickness G:FineCrust B:MicroBeads A:Sparkle)", 2D) = "gray" {}
+        [NoScaleOffset] [Normal] _IceNormalTex ("Ice Surface Normal", 2D) = "bump" {}
 
-        _IceTiling ("Ice Texture Scale (World Tiling)", Range(0.25, 3.0)) = 0.85
-        _IceDetailScale ("Ultra-Fine HD Ice Grain Scale", Range(1.0, 6.0)) = 2.35
-        _IceParallaxDepth ("Frozen Ice Slab Depth Parallax", Range(0.0, 0.08)) = 0.024
+        _IceTiling ("Texture Scale", Range(0.25, 3.0)) = 0.85
+        _IceDetailScale ("Detail Scale", Range(1.0, 6.0)) = 2.60
+        _IceParallaxDepth ("Ice Slab Depth", Range(0.0, 0.08)) = 0.016
 
-        _GlassTint ("Clear Ice Transmission Tint", Color) = (0.95, 0.99, 1.0, 1.0)
-        _IceDeepTint ("Cold Glacial Ice Depth Tint", Color) = (0.76, 0.90, 0.99, 1.0)
-        _FrostColor ("Crisp Frozen Ice Crust Tint", Color) = (0.94, 0.98, 1.0, 1.0)
+        _GlassTint ("Clear Glass Tint", Color) = (1.0, 1.0, 1.0, 1.0)
+        _IceDeepTint ("Clear Ice Tint", Color) = (0.96, 0.98, 1.0, 1.0)
+        _FrostColor ("Frost Crust Color", Color) = (0.97, 0.98, 0.99, 1.0)
 
-        _FrostAmount ("Overall Ice Intensity (0=Clear Glass, 1=Full Ice)", Range(0.0, 1.25)) = 0.90
-        _MinFrostBase ("Minimum Winter Ice Floor", Range(0.0, 0.95)) = 0.58
-        _IceVariation ("Clear-to-Frosted Natural Variation (0=Uniform)", Range(0.0, 1.0)) = 0.45
-        _CrustDetail ("HD Fine Ice Crystal Grain Relief", Range(0.0, 2.0)) = 0.88
-        _BeadStrength ("Frozen Micro-Condensation Beads", Range(0.0, 2.0)) = 0.65
-        _NormalStrength ("Frozen Ice Surface Relief", Range(0.0, 1.8)) = 0.82
+        _FrostAmount ("Ice Coverage", Range(0.0, 1.25)) = 0.62
+        _MinFrostBase ("Minimum Weather Floor", Range(0.0, 0.95)) = 0.25
+        _IceVariation ("Uneven Patchiness (0=Full, 1=Patchy Clear)", Range(0.0, 1.0)) = 0.88
+        _EdgeFrostBias ("Frame Edge Ice Bias", Range(0.0, 1.0)) = 0.58
+        [ToggleUI] _UsePaneUVEdge ("Use 0..1 Pane Frame UV", Float) = 1.0
+        _CrustDetail ("Ice Grain Relief", Range(0.0, 2.0)) = 1.05
+        _BeadStrength ("Frozen Micro-Beads", Range(0.0, 2.0)) = 0.72
+        _NormalStrength ("Refraction Normal Strength", Range(0.0, 1.8)) = 0.92
 
-        _RefractionStrength ("Frozen Ice Optical Refraction", Range(0.0, 0.040)) = 0.0135
-        _BlurStrength ("Deterministic 13-Tap Frosted Ice Bokeh", Range(0.0, 0.022)) = 0.0062
-        _IceDispersion ("Optional Subtle Prism Dispersion (0=Clean)", Range(0.0, 0.003)) = 0.0
-        _FrostOpacity ("Frosted Ice Milkiness (Low=Crystal Clear)", Range(0.0, 1.0)) = 0.16
-        _BacklitTranslucency ("Backlit Winter Ice Glow", Range(0.0, 1.5)) = 0.42
-        _GlassReflection ("Glossy Frozen Ice Reflection", Range(0.0, 1.5)) = 0.62
-        _FresnelStrength ("Cold Ice Grazing Rim", Range(0.0, 1.5)) = 0.45
-        _SparkleStrength ("HD Micro-Ice Crystal Specular & Glint", Range(0.0, 2.0)) = 0.86
-        _MaxGrabHDR ("GrabPass HDR / NaN Safety Clamp", Range(1.0, 24.0)) = 6.0
+        _RefractionStrength ("Ice Refraction", Range(0.0, 0.045)) = 0.020
+        _BlurStrength ("Frost Blur Radius", Range(0.0, 0.022)) = 0.0052
+        _IceDispersion ("Subtle Prism Dispersion", Range(0.0, 0.003)) = 0.0003
+        _FrostOpacity ("Frost Opacity (Low=Transparent Ice)", Range(0.0, 1.0)) = 0.24
+        _BacklitTranslucency ("Backlit Ice Glow", Range(0.0, 1.5)) = 0.24
+        _GlassReflection ("Glass & Ice Reflection", Range(0.0, 1.5)) = 0.36
+        _FresnelStrength ("Grazing Rim", Range(0.0, 1.5)) = 0.22
+        _SparkleStrength ("Ice Highlights", Range(0.0, 2.0)) = 0.72
+        _MaxGrabHDR ("GrabPass HDR Clamp", Range(1.0, 24.0)) = 6.0
 
-        _RandomSeed ("World Ice Pattern Seed", Range(0.0, 100.0)) = 13.7
-        [Toggle] _LinkVRCSnowWeather ("Sync Ice Intensity with VRCSnow Weather", Float) = 1.0
+        _RandomSeed ("Pattern Seed", Range(0.0, 100.0)) = 13.7
+        [ToggleUI] _LinkVRCSnowWeather ("Sync With VRCSnow Weather", Float) = 1.0
     }
 
     SubShader
     {
         Tags
         {
-            // Render cleanly AFTER outdoor fog (+2), parallax snow (+8), GPU snow (+12), and icicles (+20).
-            // Single-Pass ForwardBase ONLY (ZERO ForwardAdd + GrabPass MSAA state corruption -> 100% ZERO FLICKER!).
             "Queue" = "Transparent+50"
             "RenderType" = "Transparent"
             "IgnoreProjector" = "True"
@@ -53,12 +53,13 @@ Shader "VRCSnow/Props/FrostedWindow"
         }
 
         // =====================================================================
-        // v1.9.2 HD Natural Crack-Free Frozen Window Ice (Zero Cracks, Zero Square Blocks, Zero Flicker):
-        //   - Dedicated 2048x2048 seamless HD frozen glaze + fine ice-crystal grain + frozen micro-beads
-        //   - Dual-scale rotated (37 deg) 2048px sampling -> razor-sharp up close, zero low-res blur!
-        //   - Subtle 2-layer ice-film parallax + continuous world-space clarity variation (ZERO center holes!)
-        //   - Toksvig-protected crisp micro-crystal glints directly from 2048px normals (ZERO square pixels!)
-        //   - Deterministic 13-tap 2-ring frosted bokeh + axis-separated wood-frame bleed guard + VR Stereo safe
+        // v1.2.2 Natural Crystal-Clear & Uneven Crystalline Frozen Window Glass:
+        //   - Wide razor-sharp clear neutral glass pockets + uneven jagged creeping
+        //     crystalline ice from cold window edges & organic patches.
+        //   - Fine crystalline micro-refraction & soft frosty scatter (no wavy plastic
+        //     shower-door sheen, no artificial blue wash, no night-scene self-glow).
+        //   - Large-world float32 safe (±50km integer hash + anchor wrapping),
+        //     Mono / SPI / Double-Wide SPS stereo safe, NaN-proof, LIGHTPROBE_SH safe.
         // =====================================================================
         Pass
         {
@@ -73,6 +74,7 @@ Shader "VRCSnow/Props/FrostedWindow"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.5
+            #pragma multi_compile _ LIGHTPROBE_SH
             #pragma multi_compile _ VERTEXLIGHT_ON
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
@@ -82,6 +84,7 @@ Shader "VRCSnow/Props/FrostedWindow"
             #include "Includes/VRCSnow_Common.cginc"
 
             UNITY_DECLARE_SCREENSPACE_TEXTURE(_VRCSnowWindowGrab);
+            float4 _VRCSnowWindowGrab_TexelSize;
             sampler2D _IceMasksTex;
             sampler2D _IceNormalTex;
 
@@ -96,6 +99,8 @@ Shader "VRCSnow/Props/FrostedWindow"
             float _FrostAmount;
             float _MinFrostBase;
             float _IceVariation;
+            float _EdgeFrostBias;
+            float _UsePaneUVEdge;
             float _CrustDetail;
             float _BeadStrength;
             float _NormalStrength;
@@ -130,10 +135,17 @@ Shader "VRCSnow/Props/FrostedWindow"
                 float3 worldN       : TEXCOORD3;
                 float3 worldT       : TEXCOORD4;
                 float3 worldB       : TEXCOORD5;
-                UNITY_FOG_COORDS(6)
+                float3 relWorld     : TEXCOORD6;
+                UNITY_FOG_COORDS(7)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+
+            inline float3 SafeNormalize3(float3 v, float3 fallback)
+            {
+                float lenSq = dot(v, v);
+                return (lenSq > 1e-10) ? (v * rsqrt(lenSq)) : fallback;
+            }
 
             inline float2 ClampStereoGrabUV(float2 uv)
             {
@@ -158,17 +170,53 @@ Shader "VRCSnow/Props/FrostedWindow"
                 return (half3)clamp(safe, float3(0.0, 0.0, 0.0), _MaxGrabHDR.xxx);
             }
 
+            // Integer bit-mix hash: exact precision at arbitrary world coordinates (±100 km)
+            inline float IceHash21(float2 p)
+            {
+                int2 ip = int2(floor(p));
+                uint2 u = asuint(ip);
+                uint h = u.x * 1664525u + u.y * 1013904223u + 374761393u;
+                h = (h ^ (h >> 13u)) * 1274126177u;
+                return (float)((h ^ (h >> 16u)) & 0x00FFFFFFu) * (1.0 / 16777216.0);
+            }
+
+            inline float IceValueNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                float a = IceHash21(i);
+                float b = IceHash21(i + float2(1.0, 0.0));
+                float c = IceHash21(i + float2(0.0, 1.0));
+                float d = IceHash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            // Domain-warped organic 3-octave FBM with 256-unit periodic wrap (zero large-world drift)
+            inline float EvalOrganicIceField(float2 p)
+            {
+                p = p - 256.0 * floor(p * (1.0 / 256.0));
+                float2 warp = float2(
+                    IceValueNoise(p * 1.40 + float2(4.1, 1.7)),
+                    IceValueNoise(p * 1.40 + float2(9.2, 6.3))) - 0.5;
+                float2 q = p + warp * 0.78;
+                float n = IceValueNoise(q * 1.55) * 0.50
+                        + IceValueNoise(q * 3.60 + float2(5.2, 1.3)) * 0.30
+                        + IceValueNoise(q * 8.20 + float2(1.9, 8.4)) * 0.20;
+                return n;
+            }
+
             inline float3 IceBoxProject(float3 reflDir, float3 worldPos)
             {
                 #if UNITY_SPECCUBE_BOX_PROJECTION
                 if (unity_SpecCube0_ProbePosition.w > 0.0)
                 {
-                    float3 nrdir = normalize(reflDir);
+                    float3 nrdir = SafeNormalize3(reflDir, float3(0.0, 1.0, 0.0));
                     float3 safeDir = nrdir + ((nrdir >= 0.0) ? 1e-5 : -1e-5);
                     float3 rbmax = (unity_SpecCube0_BoxMax.xyz - worldPos) / safeDir;
                     float3 rbmin = (unity_SpecCube0_BoxMin.xyz - worldPos) / safeDir;
-                    float3 rbminmax = (nrdir > 0.0) ? rbmax : rbmin;
-                    float fa = min(min(rbminmax.x, rbminmax.y), rbminmax.z);
+                    float3 rbminmax = (nrdir >= 0.0) ? rbmax : rbmin;
+                    float fa = max(min(min(rbminmax.x, rbminmax.y), rbminmax.z), 0.0);
                     return (worldPos + nrdir * fa) - unity_SpecCube0_ProbePosition.xyz;
                 }
                 #endif
@@ -190,27 +238,35 @@ Shader "VRCSnow/Props/FrostedWindow"
                 o.uv = v.uv;
                 o.worldPosDist = float4(wp, distance(_WorldSpaceCameraPos.xyz, wp));
 
-                float3 nObj = (dot(v.normal, v.normal) > 1e-6) ? normalize(v.normal) : float3(0.0, 0.0, -1.0);
+                float3 nObj = SafeNormalize3(v.normal, float3(0.0, 0.0, -1.0));
                 float3 tObj = v.tangent.xyz;
                 if (dot(tObj, tObj) < 1e-6)
                 {
                     tObj = (abs(nObj.y) < 0.99) ? cross(float3(0.0, 1.0, 0.0), nObj) : float3(1.0, 0.0, 0.0);
                 }
-                tObj = normalize(tObj);
+                tObj = SafeNormalize3(tObj, float3(1.0, 0.0, 0.0));
                 float tanSign = (abs(v.tangent.w) > 0.1) ? v.tangent.w : 1.0;
 
-                float3 wn = UnityObjectToWorldNormal(nObj);
-                float3 wt = normalize(UnityObjectToWorldDir(tObj));
-                float3 wb = normalize(cross(wn, wt) * (tanSign * unity_WorldTransformParams.w));
+                float3 wn = SafeNormalize3(UnityObjectToWorldNormal(nObj), float3(0.0, 0.0, -1.0));
+                float3 wtRaw = UnityObjectToWorldDir(tObj);
+                // Gram-Schmidt orthogonalization prevents skewed/non-uniform scale NaN tangents
+                float3 wt = SafeNormalize3(wtRaw - wn * dot(wn, wtRaw), (abs(wn.y) < 0.99) ? normalize(cross(float3(0.0, 1.0, 0.0), wn)) : float3(1.0, 0.0, 0.0));
+                float3 wb = SafeNormalize3(cross(wn, wt) * (tanSign * unity_WorldTransformParams.w), float3(0.0, 1.0, 0.0));
                 o.worldN = wn;
                 o.worldT = wt;
                 o.worldB = wb;
+
+                // Wrap object origin in 64m chunks BEFORE adding local rotated offset:
+                // preserves full 23-bit mantissa precision at ±50km AND eliminates 64m seams on curved glass!
+                float3 objOrigin = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
+                float3 originMod = objOrigin - floor(objOrigin * (1.0 / 64.0)) * 64.0;
+                o.relWorld = originMod + mul((float3x3)unity_ObjectToWorld, v.vertex.xyz);
 
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }
 
-            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
+            half4 frag(v2f i, float facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -220,82 +276,126 @@ Shader "VRCSnow/Props/FrostedWindow"
                     : 1.0;
                 float freezeLevel = saturate(_FrostAmount * weatherFreeze);
 
-                float3 Nbase = normalize(i.worldN) * ((facing < 0.0) ? -1.0 : 1.0);
-                float3 T = normalize(i.worldT);
-                float3 B = normalize(i.worldB);
+                float3 Nbase = SafeNormalize3(i.worldN, float3(0.0, 0.0, -1.0)) * ((facing < 0.0) ? -1.0 : 1.0);
+                float3 T = SafeNormalize3(i.worldT, float3(1.0, 0.0, 0.0));
+                float3 B = SafeNormalize3(i.worldB, float3(0.0, 1.0, 0.0));
                 float camDist = max(i.worldPosDist.w, 0.05);
-                float3 V = normalize(_WorldSpaceCameraPos.xyz - i.worldPosDist.xyz);
+                float3 V = SafeNormalize3(_WorldSpaceCameraPos.xyz - i.worldPosDist.xyz, Nbase);
                 float absNdotV = saturate(abs(dot(Nbase, V)));
 
-                // 1. Seamless Continuous World-Space Ice Coordinates (ZERO per-pane center holes, ZERO cracks!)
-                float2 worldPlane = float2(dot(i.worldPosDist.xyz, T), dot(i.worldPosDist.xyz, B));
+                // 1. Large-World-Safe Multi-Scale World-Space Ice Coordinates + Optional Cold Frame Bias
+                float2 worldPlane = float2(dot(i.relWorld, T), dot(i.relWorld, B));
                 float2 seedOff    = float2(_RandomSeed * 0.137, _RandomSeed * 0.219);
                 float2 iceUV      = worldPlane * _IceTiling + seedOff;
+                float2 macroUV    = iceUV * 0.36 + float2(0.19, 0.61);
 
-                // Rotated 37-deg secondary ultra-HD fine grain UV (0.24mm/texel crispness up close, zero tiling repeat!)
+                // Rotated 37-deg secondary ultra-HD crystalline detail UV
                 float2 detBase  = iceUV * _IceDetailScale + float2(0.41, 0.73);
                 float2 detailUV = float2(detBase.x * 0.7986 - detBase.y * 0.6018, detBase.x * 0.6018 + detBase.y * 0.7986);
 
-                // True 2-layer glass-slab Snell parallax (IOR 1.31 -> 0.763):
-                //   Layer 0 (depth = 0): crisp outer frozen crystal skin
-                //   Layer 1 (depth = _IceParallaxDepth): deep internal frozen frost-crust, suspended micro-beads & cool depth shadow!
+                // Subtle 2-layer ice slab Snell parallax (IOR 1.31 -> 0.763)
                 float3 viewTS = float3(dot(V, T), dot(V, B), max(0.28, absNdotV));
                 float2 snellShift = -(viewTS.xy / viewTS.z) * (_IceParallaxDepth * _IceTiling * 0.763);
-                float2 detShiftRaw = snellShift * _IceDetailScale;
-                float2 detSnellShift = float2(detShiftRaw.x * 0.7986 - detShiftRaw.y * 0.6018, detShiftRaw.x * 0.6018 + detShiftRaw.y * 0.7986);
                 float parallaxOn = saturate(_IceParallaxDepth * 28.0);
 
-                // Full-resolution 2048px HD outer + internal depth samples (NEVER intentionally blurred!)
-                half4 topMasks      = tex2D(_IceMasksTex, iceUV);
-                half4 detMasks      = tex2D(_IceMasksTex, detailUV);
-                half4 innerMasks    = tex2D(_IceMasksTex, iceUV + snellShift);
-                half4 innerDetMasks = tex2D(_IceMasksTex, detailUV + detSnellShift);
+                half4 macroMasks = tex2D(_IceMasksTex, macroUV);
+                half4 topMasks   = tex2D(_IceMasksTex, iceUV);
+                half4 detMasks   = tex2D(_IceMasksTex, detailUV);
+                half4 innerMasks = tex2D(_IceMasksTex, iceUV + snellShift);
 
-                half3 topN_raw = UnpackScaleNormal(tex2D(_IceNormalTex, iceUV), _NormalStrength * freezeLevel);
-                float detailFade = 1.0 - smoothstep(2.6, 9.0, camDist);
-                half3 detN_raw = UnpackScaleNormal(tex2D(_IceNormalTex, detailUV), _NormalStrength * 0.62 * _CrustDetail * freezeLevel * detailFade);
-                float2 detN_rot = float2(detN_raw.x * 0.7986 + detN_raw.y * 0.6018, -detN_raw.x * 0.6018 + detN_raw.y * 0.7986);
+                // Pane frame proximity: gracefully wraps out-of-range tiled/UDIM UVs & can be disabled via _UsePaneUVEdge
+                float edgeX = 0.5;
+                float edgeY = 0.5;
+                float edgeProx = 0.0;
+                float cornerProx = 0.0;
+                if (_UsePaneUVEdge > 0.5)
+                {
+                    float2 paneUV = (any(i.uv < -0.001) || any(i.uv > 1.001)) ? frac(i.uv) : saturate(i.uv);
+                    edgeX = min(paneUV.x, 1.0 - paneUV.x);
+                    edgeY = min(paneUV.y, 1.0 - paneUV.y);
+                    // Compact cold-frame border (0.24 UV) leaves generous crystal-clear center view!
+                    edgeProx   = 1.0 - smoothstep(0.0, 0.24, min(edgeX, edgeY));
+                    cornerProx = (1.0 - smoothstep(0.0, 0.32, edgeX)) * (1.0 - smoothstep(0.0, 0.32, edgeY));
+                }
 
-                // Subtle deep-layer refracted normal offset when parallax thickness > 0
-                half3 innerN_raw = UnpackScaleNormal(tex2D(_IceNormalTex, iceUV + snellShift), _NormalStrength * 0.45 * freezeLevel * parallaxOn);
+                // High-contrast organic ice field + subtle analytical shoreline bevel slope
+                float2 patchCoord = worldPlane * (1.05 * _IceTiling) + seedOff * 2.3;
+                float fbmCenter = EvalOrganicIceField(patchCoord);
+                float fbmRight  = EvalOrganicIceField(patchCoord + float2(0.04, 0.0));
+                float fbmUp     = EvalOrganicIceField(patchCoord + float2(0.0, 0.04));
+                float2 macroBevelGrad = float2(fbmCenter - fbmRight, fbmCenter - fbmUp) * 5.2;
 
-                // Continuous organic clear-to-frosted thickness + crisp HD fine frozen-ice grain & frozen micro-beads
-                float outerThick   = (float)topMasks.r;
-                float innerThick   = (float)innerMasks.r;
-                float rawThick     = saturate(lerp(outerThick, outerThick * 0.56 + innerThick * 0.44, parallaxOn));
-                float iceThickness = saturate(freezeLevel * lerp(1.0, 0.38 + 0.82 * rawThick, saturate(_IceVariation)));
-
-                float outerCrust   = ((float)topMasks.g * 0.55 + (float)detMasks.g * 0.45);
-                float innerCrust   = ((float)innerMasks.g * 0.50 + (float)innerDetMasks.g * 0.50);
-                float fineCrust    = saturate(lerp(outerCrust, outerCrust * 0.62 + innerCrust * 0.38, parallaxOn) * _CrustDetail * freezeLevel);
-
-                float outerBeads   = ((float)topMasks.b * 0.58 + (float)detMasks.b * 0.42);
-                float innerBeads   = ((float)innerMasks.b * 0.52 + (float)innerDetMasks.b * 0.48);
-                float microBeads   = saturate(lerp(outerBeads, outerBeads * 0.58 + innerBeads * 0.42, parallaxOn) * _BeadStrength * freezeLevel);
+                float organicFine  = saturate((float)topMasks.g * 0.52 + (float)detMasks.g * 0.48);
+                float organicBeads = saturate((float)topMasks.b * 0.55 + (float)detMasks.b * 0.45);
                 float microSpark   = saturate((float)topMasks.a * 0.55 + (float)detMasks.a * 0.45);
 
-                // Dual HD normals:
-                //   N_topIce  -> smooth frozen water-glaze undulations (silky glass reflection & natural refraction!)
-                //   N_crystal -> crisp 2048px fine frozen-ice micro-relief (sharp close-up crystalline tactile texture!)
-                float2 smoothSlopeXY = topN_raw.xy * 0.72 + innerN_raw.xy * 0.28 + detN_rot * (0.20 + 0.14 * _BeadStrength);
-                float2 crispSlopeXY  = topN_raw.xy * 0.84 + innerN_raw.xy * 0.24 + detN_rot * (0.58 + 0.46 * iceThickness);
-                float3 N_topIce   = normalize(Nbase + T * smoothSlopeXY.x + B * smoothSlopeXY.y);
-                float3 N_crystal  = normalize(Nbase + T * crispSlopeXY.x  + B * crispSlopeXY.y);
+                // Jagged creeping ice field: crisp clear center + organic frozen crust from cold edges & mid-pane patches
+                float macroBlotch = saturate(fbmCenter * 0.66 + (float)macroMasks.r * 0.14 + organicFine * 0.28 - 0.06);
+                float frameCold = saturate(edgeProx * (0.36 + 0.85 * fbmCenter) + cornerProx * 0.44);
+                float unevenField = lerp(macroBlotch, saturate(macroBlotch * 0.64 + frameCold * 0.64), saturate(_EdgeFrostBias));
 
-                // 2. Axis-Separated Wood-Frame Bleed Guard + Clean Ice Refraction + Deterministic 13-Tap Bokeh
-                float2 paneUV = saturate(i.uv);
-                float edgeX = min(paneUV.x, 1.0 - paneUV.x);
-                float edgeY = min(paneUV.y, 1.0 - paneUV.y);
-                float2 refrEdgeGuard = float2(smoothstep(0.0, 0.14, edgeX), smoothstep(0.0, 0.14, edgeY));
-                float2 blurEdgeGuard = float2(smoothstep(0.0, 0.11, edgeX), smoothstep(0.0, 0.11, edgeY));
+                float varAmt = saturate(_IceVariation);
+                float cutCenter = lerp(0.0, saturate(0.95 - freezeLevel * 0.54), varAmt);
+                float jaggedField = unevenField + (organicFine - 0.5) * 0.18 + (organicBeads - 0.5) * 0.08;
+                float glazeCover = lerp(
+                    freezeLevel,
+                    smoothstep(cutCenter - 0.045, cutCenter + 0.060, jaggedField) * saturate(freezeLevel * 1.18),
+                    varAmt);
+                float rimeCover = lerp(
+                    freezeLevel * saturate(0.45 + 0.55 * organicFine),
+                    smoothstep(cutCenter + 0.06, cutCenter + 0.30, jaggedField + (float)topMasks.r * 0.14) * freezeLevel,
+                    varAmt);
+
+                // Crisp frozen-crust shoreline rim where bare clear glass meets uneven creeping ice
+                float shoreMask = saturate(glazeCover * (1.0 - glazeCover) * 4.4) * varAmt;
+
+                float innerThick = (float)innerMasks.r;
+                float iceThickness = saturate(glazeCover * lerp(0.42, 1.0, saturate(fbmCenter * 0.48 + (float)topMasks.r * 0.30 + innerThick * 0.22)));
+                float fineCrust = saturate(organicFine * _CrustDetail * glazeCover);
+                float microBeads = saturate(organicBeads * _BeadStrength * glazeCover);
+
+                // Crystalline micro-faceted normals (de-emphasized low-freq waves -> zero plastic shower-door look!)
+                float normMask = saturate(glazeCover * 1.05 + shoreMask * 0.45);
+                half3 macroN_raw = UnpackScaleNormal(tex2D(_IceNormalTex, macroUV), _NormalStrength * 0.30 * normMask);
+                half3 topN_raw   = UnpackScaleNormal(tex2D(_IceNormalTex, iceUV),   _NormalStrength * 0.95 * normMask);
+                float detailFade = 1.0 - smoothstep(3.0, 11.0, camDist);
+                half3 detN_raw   = UnpackScaleNormal(tex2D(_IceNormalTex, detailUV), _NormalStrength * 0.92 * _CrustDetail * normMask * detailFade);
+                float2 detN_rot  = float2(detN_raw.x * 0.7986 + detN_raw.y * 0.6018, -detN_raw.x * 0.6018 + detN_raw.y * 0.7986);
+                half3 innerN_raw = UnpackScaleNormal(tex2D(_IceNormalTex, iceUV + snellShift), _NormalStrength * 0.36 * normMask * parallaxOn);
+
+                float2 shoreBevelXY = clamp(macroBevelGrad, float2(-0.85, -0.85), float2(0.85, 0.85)) * (_NormalStrength * (0.42 * shoreMask + 0.07 * iceThickness));
+                float2 smoothSlopeXY = macroN_raw.xy * 0.22 + topN_raw.xy * 0.72 + innerN_raw.xy * 0.22 + detN_rot * (0.45 + 0.28 * _BeadStrength) + shoreBevelXY;
+                float2 crispSlopeXY  = macroN_raw.xy * 0.16 + topN_raw.xy * 0.80 + innerN_raw.xy * 0.18 + detN_rot * (0.85 + 0.42 * iceThickness) + shoreBevelXY * 1.10;
+
+                // Clamp slope magnitude so grazing angles never flip normals into the back hemisphere
+                float smoothLen = length(smoothSlopeXY);
+                if (smoothLen > 1.10) smoothSlopeXY *= (1.10 / smoothLen);
+                float crispLen = length(crispSlopeXY);
+                if (crispLen > 1.25) crispSlopeXY *= (1.25 / crispLen);
+
+                float3 N_topIce  = SafeNormalize3(Nbase + T * smoothSlopeXY.x + B * smoothSlopeXY.y, Nbase);
+                float3 N_crystal = SafeNormalize3(Nbase + T * crispSlopeXY.x  + B * crispSlopeXY.y,  Nbase);
+
+                // Keep shading normal in front hemisphere at extreme grazing angles
+                float topNdotVRaw = dot(N_topIce, V);
+                if (topNdotVRaw < 0.05)
+                {
+                    N_topIce = SafeNormalize3(lerp(N_topIce, Nbase, saturate((0.05 - topNdotVRaw) * 3.0)), Nbase);
+                }
+                float topNdotV = saturate(dot(N_topIce, V));
+
+                // 2. Crisp Crystalline Ice Refraction + Soft Frost Scatter (bare glass = 0.0 distortion & 0.0 blur!)
+                float2 refrEdgeGuard = (_UsePaneUVEdge > 0.5)
+                    ? float2(lerp(0.28, 1.0, smoothstep(0.0, 0.018, edgeX)), lerp(0.28, 1.0, smoothstep(0.0, 0.018, edgeY)))
+                    : float2(1.0, 1.0);
                 float seamGuard = min(refrEdgeGuard.x, refrEdgeGuard.y);
 
                 float2 baseGrabUV = i.grabPos.xy / max(1e-5, i.grabPos.w);
-                float screenAspect = _ScreenParams.y / max(_ScreenParams.x, 1.0);
-                float2 stereoAspect = float2(screenAspect, 1.0);
-                #if defined(UNITY_SINGLE_PASS_STEREO)
-                    stereoAspect.x *= unity_StereoScaleOffset[unity_StereoEyeIndex].x;
-                #endif
+                // Exact isotropic aspect across Mono, Single-Pass Instanced (Texture2DArray), and Double-Wide SPS
+                float grabAspect = (_VRCSnowWindowGrab_TexelSize.y > 1e-6)
+                    ? (_VRCSnowWindowGrab_TexelSize.x / _VRCSnowWindowGrab_TexelSize.y)
+                    : (_ScreenParams.y / max(_ScreenParams.x, 1.0));
+                float2 stereoAspect = float2(grabAspect, 1.0);
 
                 #if UNITY_UV_STARTS_AT_TOP
                     float grabYSign = -_ProjectionParams.x;
@@ -303,28 +403,27 @@ Shader "VRCSnow/Props/FrostedWindow"
                     float grabYSign = _ProjectionParams.x;
                 #endif
 
-                float distScale = saturate(2.3 / (0.60 + camDist * 0.28));
-                float3 refrDeltaW = (T * (smoothSlopeXY.x * refrEdgeGuard.x) + B * (smoothSlopeXY.y * refrEdgeGuard.y)) * saturate(iceThickness + microBeads * 0.30);
+                float distScale = saturate(2.5 / (0.50 + camDist * 0.24));
+                float3 refrDeltaW = (T * (smoothSlopeXY.x * refrEdgeGuard.x) + B * (smoothSlopeXY.y * refrEdgeGuard.y))
+                                  * saturate(glazeCover * (0.78 + 0.48 * iceThickness) + shoreMask * 0.52);
                 float2 refrView = mul((float3x3)UNITY_MATRIX_V, refrDeltaW).xy;
                 float2 refrDir = -refrView * (_RefractionStrength * distScale);
                 refrDir.y *= grabYSign;
-                float2 refrOffset = clamp(refrDir * stereoAspect, float2(-0.036, -0.036), float2(0.036, 0.036)) * refrEdgeGuard;
-
+                float2 refrOffset = clamp(refrDir * stereoAspect, float2(-0.048, -0.048), float2(0.048, 0.048)) * refrEdgeGuard;
                 float2 centerUV = baseGrabUV + refrOffset;
 
-                // Clearer glazed spots stay crisp & readable; thicker frosted ice & micro-beads soften gently!
-                float blurWeight = saturate(iceThickness * lerp(0.32, 1.0, rawThick) + fineCrust * 0.22 + microBeads * 0.18);
-                float2 effBlurR = (_BlurStrength * blurWeight * lerp(0.55, 1.0, distScale)) * blurEdgeGuard;
+                // Bare glass stays 100% razor-sharp; icy crust gets subtle frosty micro-scatter, thickest rime gets soft bokeh
+                float blurWeight = saturate(glazeCover * 0.34 + rimeCover * (0.52 + 0.34 * fineCrust));
+                float2 effBlurR = (_BlurStrength * blurWeight * lerp(0.55, 1.0, distScale)).xx;
 
                 half3 bgCol;
                 UNITY_BRANCH
-                if (max(effBlurR.x, effBlurR.y) <= 0.00025)
+                if (effBlurR.x <= 0.0002)
                 {
                     bgCol = FetchSafeGrab(centerUV);
                 }
                 else
                 {
-                    // Deterministic 13-tap 2-ring Gaussian disc (100% ZERO MSAA flicker!)
                     float2 r    = effBlurR * stereoAspect;
                     float2 rIn  = r * 0.42;
                     float2 rMid = r * 0.72;
@@ -345,29 +444,37 @@ Shader "VRCSnow/Props/FrostedWindow"
                     bgCol = sum;
                 }
 
-                // Optional subtle prism dispersion (default 0.0 for ultra-clean crystal glass)
-                if (_IceDispersion > 0.0001 && seamGuard > 0.25)
+                // Zero-slope-safe isotropic chromatic dispersion (preserves exact stereoAspect in all directions)
+                float2 refrUnit = refrOffset / max(stereoAspect, float2(1e-4, 1e-4));
+                float refrUnitLen = length(refrUnit);
+                if (_IceDispersion > 0.0001 && seamGuard > 0.25 && glazeCover > 0.05 && refrUnitLen > 1e-5)
                 {
-                    float2 dispVec = normalize(refrOffset + float2(1e-5, 0.0)) * (_IceDispersion * iceThickness * distScale * seamGuard) * stereoAspect;
+                    float2 dispVec = (refrUnit / refrUnitLen) * stereoAspect * saturate(refrUnitLen * 35.0) * (_IceDispersion * glazeCover * distScale * seamGuard);
                     half rDisp = FetchSafeGrab(centerUV + dispVec).r;
                     half bDisp = FetchSafeGrab(centerUV - dispVec).b;
-                    bgCol.r = lerp(bgCol.r, rDisp, 0.38h);
-                    bgCol.b = lerp(bgCol.b, bDisp, 0.38h);
+                    bgCol.r = lerp(bgCol.r, rDisp, 0.35h);
+                    bgCol.b = lerp(bgCol.b, bDisp, 0.35h);
                 }
 
-                // 3. Natural HD Frozen Ice Optics (Crisp Fine Grain Relief + Clean Glacier Tint + Warm Lamp Catchlights)
-                float3 Ldir = normalize(_WorldSpaceLightPos0.xyz + float3(0.0, 0.001, 0.0));
-                float3 Htop = normalize(Ldir + V);
-                float topNdotV = saturate(abs(dot(N_topIce, V)));
+                // 3. Neutral Crystal-Clear Optical Transmission + Subtle Crystalline Frost Crust
+                float3 Ldir = SafeNormalize3(_WorldSpaceLightPos0.xyz, float3(0.0, 1.0, 0.0));
+                float3 Htop = SafeNormalize3(Ldir + V, Nbase);
 
-                float opticalDepth = saturate(iceThickness * (0.38 + 0.52 * rawThick) + pow(1.0 - absNdotV, 2.3) * 0.28);
-                half3 glacierTint = lerp(_GlassTint.rgb, _IceDeepTint.rgb, (half)(opticalDepth * 0.52));
-                half3 transCol = bgCol * glacierTint;
+                float opticalDepth = saturate(iceThickness * 0.65 + shoreMask * 0.24);
+                half3 crystalTint = lerp(_GlassTint.rgb, _IceDeepTint.rgb, (half)(opticalDepth * 0.45));
+                float slopeMag = saturate(length(smoothSlopeXY) * 0.42);
+                // Gentle micro-bevel contrast (0.11 max -> crisp relief with ZERO dirty grey smudges!)
+                float bevelContrast = saturate(slopeMag * glazeCover * 0.72 + shoreMask * 0.40);
+                half3 transCol = bgCol * crystalTint * (half)(1.0 - bevelContrast * 0.11);
 
-                half3 skyTint = (half3)VRCSnow_GetSkyTint(float3(0.84, 0.92, 1.0));
-                half3 sh = max(half3(0.28, 0.34, 0.42), ShadeSH9(half4(N_crystal, 1.0)));
+                // Strictly LIGHTPROBE_SH-guarded neutral ambient (0.01 dark-scene floor -> zero night glow!)
+                #if defined(LIGHTPROBE_SH)
+                    half3 sh = max(half3(0.01, 0.01, 0.01), ShadeSH9(half4(N_crystal, 1.0)));
+                #else
+                    half3 sh = max(half3(0.01, 0.01, 0.01), UNITY_LIGHTMODEL_AMBIENT.rgb);
+                #endif
                 float wrapSun = saturate(dot(N_crystal, Ldir) * 0.50 + 0.50);
-                half3 iceLight = _LightColor0.rgb * (wrapSun * 0.62) + sh * 0.84;
+                half3 iceLight = _LightColor0.rgb * (wrapSun * 0.65) + sh * 0.85;
                 half3 warmPointSpec = half3(0.0, 0.0, 0.0);
 
                 #if defined(VERTEXLIGHT_ON)
@@ -380,59 +487,54 @@ Shader "VRCSnow/Props/FrostedWindow"
                     [unroll]
                     for (int k = 0; k < 4; k++)
                     {
-                        float3 ptDir = normalize(float3(dx[k], dy[k], dz[k]));
-                        float3 ptH = normalize(ptDir + V);
-                        // Warm cozy indoor cabin lamp & campfire catching glossy frozen glaze & crisp fine ice beads!
-                        float ptTopSpec   = pow(saturate(dot(N_topIce, ptH)), 110.0) * 0.56;
-                        float ptGrainSpec = pow(saturate(dot(N_crystal, ptH)), 44.0) * (0.28 + fineCrust * 0.48 + microBeads * 0.42);
-                        warmPointSpec += unity_LightColor[k].rgb * (half)(atten[k] * (ptTopSpec + ptGrainSpec));
-                        ptWarm += unity_LightColor[k].rgb * (half)(atten[k] * 0.32);
+                        half3 lCol = unity_LightColor[k].rgb;
+                        if (dot(lCol, lCol) > 1e-6h)
+                        {
+                            float3 ptDir = SafeNormalize3(float3(dx[k], dy[k], dz[k]), Nbase);
+                            float3 ptH = SafeNormalize3(ptDir + V, Nbase);
+                            float ptGrainSpec = pow(saturate(dot(N_crystal, ptH)), 64.0) * (0.14 + fineCrust * 0.48 + microBeads * 0.42 + shoreMask * 0.30);
+                            warmPointSpec += lCol * (half)(atten[k] * ptGrainSpec);
+                            ptWarm += lCol * (half)(atten[k] * 0.28);
+                        }
                     }
                     iceLight += min(ptWarm, half3(0.65, 0.58, 0.50));
-                    warmPointSpec = min(warmPointSpec, half3(0.88, 0.74, 0.56));
+                    warmPointSpec = min(warmPointSpec, half3(0.90, 0.76, 0.60));
                 #endif
 
-                half3 clampedLight = min(iceLight, half3(1.24, 1.28, 1.32));
+                half3 clampedLight = min(iceLight, half3(1.25, 1.25, 1.28));
 
-                // Clean translucent frosted ice veil modulated by crisp 2048px fine grain & inner parallax ice depth!
-                float innerDepthShadow = saturate((innerCrust * 0.65 + innerBeads * 0.55) * parallaxOn * freezeLevel);
-                // Cool glacial inner depth attenuation when slab parallax > 0 (makes thick frozen glass visibly 3D!)
-                transCol *= lerp(half3(1.0, 1.0, 1.0), lerp(half3(1.0, 1.0, 1.0), _IceDeepTint.rgb * 0.86h, 0.75h), (half)(innerDepthShadow * saturate(_IceParallaxDepth * 14.0) * 0.42));
+                // Localized neutral-white crystalline frost veil on creeping crust & frame corners
+                float frostDensity = saturate(rimeCover * (0.48 + 0.52 * fineCrust) + glazeCover * fineCrust * 0.22 + shoreMask * 0.16);
+                float frostVeil = saturate(1.0 - exp(-frostDensity * (_FrostOpacity * 2.55))) * 0.72;
+                float microReliefShade = lerp(0.88, 1.16, saturate(organicFine * 0.60 + organicBeads * 0.40));
+                half3 frostBody = _FrostColor.rgb * clampedLight * (half)microReliefShade;
 
-                float frostDensity = saturate(iceThickness * (0.24 + 0.52 * rawThick) + fineCrust * 0.34 + microBeads * 0.24);
-                float frostVeil = saturate(1.0 - exp(-frostDensity * (_FrostOpacity * 2.05 + fineCrust * 0.14))) * 0.54;
-                // Crisp micro-relief shading on the frost body so close-up ice grain & condensation beads read sharply!
-                float microReliefShade = lerp(0.80, 1.22, saturate(fineCrust * 0.62 + microBeads * 0.38));
-                half3 frostBody = lerp(_IceDeepTint.rgb, _FrostColor.rgb, (half)(0.54 + 0.40 * fineCrust)) * clampedLight * (half)microReliefShade;
-
-                // Crisp inner suspended condensation layer shifted by Snell parallax + backlit micro-beads glow
-                half3 innerParallaxGlow = lerp(_IceDeepTint.rgb, _FrostColor.rgb, 0.65h) * clampedLight
-                                        * (half)((innerBeads * _BeadStrength * 0.22 + innerCrust * _CrustDetail * 0.14) * parallaxOn * saturate(_IceParallaxDepth * 16.0) * freezeLevel);
-
-                float mieForward = pow(saturate(dot(-V, Ldir) * 0.5 + 0.5), 2.1) * 0.50 + 0.50;
-                half3 backlitIce = (bgCol * 0.66h + skyTint * 0.34h) * lerp(_IceDeepTint.rgb, _FrostColor.rgb, 0.58h)
-                                 * (half)(mieForward * _BacklitTranslucency * (iceThickness * 0.14 + fineCrust * 0.16 + microBeads * 0.24));
+                half3 innerParallaxGlow = _FrostColor.rgb * clampedLight
+                                        * (half)((innerThick * rimeCover * 0.12) * parallaxOn * saturate(_IceParallaxDepth * 14.0));
+                float mieForward = pow(saturate(dot(-V, Ldir) * 0.5 + 0.5), 2.2) * 0.50 + 0.50;
+                half3 backlitIce = (bgCol * 0.80h + _FrostColor.rgb * clampedLight * 0.20h)
+                                 * (half)(mieForward * _BacklitTranslucency * (rimeCover * 0.20 + shoreMask * 0.14 + microBeads * 0.12));
 
                 half3 col = lerp(transCol, frostBody, (half)frostVeil) + innerParallaxGlow + backlitIce;
 
-                // 4. Dielectric Top-Ice Reflection (IOR 1.31 -> F0 = 0.025) & Toksvig-Protected HD Micro-Crystal Sparkle!
+                // 4. Clean Dielectric Reflection (crisp on bare glass, rougher crystalline matte on frosted ice!)
                 float3 reflDir = IceBoxProject(reflect(-V, N_topIce), i.worldPosDist.xyz);
-                float reflMip = lerp(0.50, 2.25, saturate(blurWeight * 0.85));
-                half3 envCol = min(DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, reflDir, reflMip), unity_SpecCube0_HDR), half3(1.45, 1.45, 1.45));
-                float iceFresnel = 0.025 + 0.44 * pow(1.0 - topNdotV, 4.2);
-                col = lerp(col, lerp(skyTint * 0.84h, envCol, 0.65h), (half)saturate(iceFresnel * _GlassReflection));
+                float reflMip = lerp(0.15, 3.00, saturate(glazeCover * 0.58 + rimeCover * 0.42));
+                half3 envCol = min(DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, reflDir, reflMip), unity_SpecCube0_HDR), half3(1.5, 1.5, 1.5));
+                float iceFresnel = 0.032 + 0.46 * pow(1.0 - topNdotV, 4.6);
+                col = lerp(col, envCol, (half)saturate(iceFresnel * _GlassReflection));
 
-                // Toksvig normal-variance AA keeps 2048px fine ice glints crisp up close AND 100% flicker-free afar (ZERO square blocks!)
-                float nVarTop = saturate(length(fwidth(N_topIce)) * 1.40);
-                float nVarCry = saturate(length(fwidth(N_crystal)) * 1.55);
+                // Crystalline micro-facet highlights (replaces glossy plastic waves with sparkling fine ice grains!)
+                float nVarCry = saturate(length(fwidth(N_crystal)) * 1.60);
 
-                float topSunSpec    = pow(saturate(dot(N_topIce, Htop)),  lerp(150.0, 32.0, nVarTop)) * 0.64 * lerp(1.0, 0.36, nVarTop);
-                float fineGrainSpec = pow(saturate(dot(N_crystal, Htop)), lerp(68.0,  20.0, nVarCry)) * (0.24 + fineCrust * 0.45 + microBeads * 0.55) * lerp(1.0, 0.34, nVarCry);
-                float microPinpoint = pow(saturate(dot(N_crystal, Htop)), lerp(240.0, 38.0, nVarCry)) * (0.35 + microSpark * 1.15) * lerp(1.0, 0.24, nVarCry) * freezeLevel;
+                float bareGlassSpec = pow(saturate(dot(Nbase, Htop)), 260.0) * (1.0 - glazeCover) * 0.28;
+                float fineGrainSpec = pow(saturate(dot(N_crystal, Htop)), lerp(88.0,  26.0, nVarCry)) * (fineCrust * 0.52 + microBeads * 0.54 + shoreMask * 0.42) * lerp(1.0, 0.34, nVarCry);
+                float microPinpoint = pow(saturate(dot(N_crystal, Htop)), lerp(280.0, 44.0, nVarCry)) * (0.20 + microSpark * 1.35) * glazeCover * lerp(1.0, 0.24, nVarCry);
 
-                float rimFresnel = pow(1.0 - absNdotV, 3.8);
-                col += lerp(skyTint, _IceDeepTint.rgb, 0.44h) * (half)(rimFresnel * _FresnelStrength * (0.28 + 0.24 * iceThickness));
-                col += _LightColor0.rgb * (half)((topSunSpec + fineGrainSpec * 0.52 + microPinpoint * 0.72) * _SparkleStrength);
+                float rimFresnel = pow(1.0 - absNdotV, 4.2);
+                half3 litRimBase = _FrostColor.rgb * (clampedLight * 0.65h + envCol * 0.35h);
+                col += litRimBase * (half)(rimFresnel * _FresnelStrength * (0.10 + 0.26 * glazeCover));
+                col += _LightColor0.rgb * (half)((bareGlassSpec + fineGrainSpec * 0.55 + microPinpoint * 0.85) * _SparkleStrength);
                 col += warmPointSpec * (half)(_SparkleStrength * 0.85);
 
                 half4 finalCol = half4(col, 1.0);

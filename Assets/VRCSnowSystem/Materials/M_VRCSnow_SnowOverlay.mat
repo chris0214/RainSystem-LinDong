@@ -16,7 +16,7 @@ Material:
   - _USEROOFOCCLUSION_ON
   - _USETRIPLANAR_ON
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -64,7 +64,7 @@ Material:
     - _SnowThickness: 1
     - _SnowVelvet: 0.58
     - _SubsurfaceStrength: 0.42
-    - _TransitionSharpness: 4.6
+    - _TransitionSharpness: 5.4
     - _UseLocalUV: 0
     - _UseRoofOcclusion: 1
     - _UseTriplanar: 1

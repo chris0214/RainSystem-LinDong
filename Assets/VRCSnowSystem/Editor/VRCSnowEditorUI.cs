@@ -22,6 +22,9 @@ namespace VRCSnow.Editor
         private static GUIStyle _tagOkStyle;
         private static GUIStyle _tagWarnStyle;
         private static GUIStyle _tagErrorStyle;
+        private static GUIStyle _tagOkWrapStyle;
+        private static GUIStyle _tagWarnWrapStyle;
+        private static GUIStyle _tagErrorWrapStyle;
         private static GUIStyle _sectionTitleStyle;
 
         public static GUIStyle MiniMutedStyle
@@ -102,6 +105,31 @@ namespace VRCSnow.Editor
             return _tagErrorStyle;
         }
 
+        public static GUIStyle GetWrappedStatusStyle(StatusKind kind)
+        {
+            if (kind == StatusKind.Ok)
+            {
+                if (_tagOkWrapStyle == null)
+                {
+                    _tagOkWrapStyle = new GUIStyle(GetStatusStyle(StatusKind.Ok)) { wordWrap = true };
+                }
+                return _tagOkWrapStyle;
+            }
+            if (kind == StatusKind.Warning)
+            {
+                if (_tagWarnWrapStyle == null)
+                {
+                    _tagWarnWrapStyle = new GUIStyle(GetStatusStyle(StatusKind.Warning)) { wordWrap = true };
+                }
+                return _tagWarnWrapStyle;
+            }
+            if (_tagErrorWrapStyle == null)
+            {
+                _tagErrorWrapStyle = new GUIStyle(GetStatusStyle(StatusKind.Error)) { wordWrap = true };
+            }
+            return _tagErrorWrapStyle;
+        }
+
         public static bool DrawSectionHeader(string prefKey, string title, bool defaultExpanded)
         {
             string fullKey = "VRCSnow_Fold_" + prefKey;
@@ -120,11 +148,12 @@ namespace VRCSnow.Editor
                 : new Color(0.65f, 0.66f, 0.68f, 1f));
 
             Event e = Event.current;
-            if (e.type == EventType.MouseDown && rect.Contains(e.mousePosition))
+            if (e.type == EventType.MouseDown && e.button == 0 && rect.Contains(e.mousePosition))
             {
                 expanded = !expanded;
                 EditorPrefs.SetBool(fullKey, expanded);
                 e.Use();
+                GUIUtility.ExitGUI();
             }
 
             Rect toggleRect = new Rect(rect.x + 6f, rect.y + 3f, 14f, 16f);
@@ -143,8 +172,9 @@ namespace VRCSnow.Editor
             if (nextOpen != isOpen)
             {
                 SessionState.SetBool(fullKey, nextOpen);
+                GUIUtility.ExitGUI();
             }
-            return nextOpen;
+            return isOpen;
         }
 
         public static void DrawSubHeader(string title)
@@ -195,9 +225,10 @@ namespace VRCSnow.Editor
             float hardMin = 0f, float hardMax = float.PositiveInfinity)
         {
             Rect line = EditorGUILayout.GetControlRect(true, EditorGUIUtility.singleLineHeight);
-            Rect controlRect = EditorGUI.PrefixLabel(line, label);
+            int id = GUIUtility.GetControlID(FocusType.Keyboard, line);
+            Rect controlRect = EditorGUI.PrefixLabel(line, id, label);
 
-            const float fieldWidth = 54f;
+            const float fieldWidth = 64f;
             const float gap = 5f;
             float sliderWidth = Mathf.Max(20f, controlRect.width - fieldWidth - gap);
             Rect sliderRect = new Rect(controlRect.x, controlRect.y + 1f, sliderWidth, controlRect.height - 2f);
@@ -206,12 +237,25 @@ namespace VRCSnow.Editor
             int prevIndent = EditorGUI.indentLevel;
             EditorGUI.indentLevel = 0;
 
+            float span = Mathf.Abs(softMax - softMin);
+            float moveEps = Mathf.Max(1e-6f, span * 1e-5f);
+            float extremeEps = Mathf.Max(1e-6f, span * 1e-4f);
+
+            bool outerChanged = GUI.changed;
+            GUI.changed = false;
+
             float thumbCur = Mathf.Clamp(value, softMin, softMax);
+            Color prevGuiColor = GUI.color;
+            if (EditorGUI.showMixedValue)
+            {
+                GUI.color = new Color(prevGuiColor.r, prevGuiColor.g, prevGuiColor.b, prevGuiColor.a * 0.45f);
+            }
             EditorGUI.BeginChangeCheck();
             float thumbNext = GUI.HorizontalSlider(sliderRect, thumbCur, softMin, softMax);
             bool sliderMoved = EditorGUI.EndChangeCheck();
+            GUI.color = prevGuiColor;
 
-            bool isCustomExtreme = !EditorGUI.showMixedValue && ((value < softMin - 1e-4f) || (value > softMax + 1e-4f));
+            bool isCustomExtreme = !EditorGUI.showMixedValue && ((value < softMin - extremeEps) || (value > softMax + extremeEps));
             Color prevContentColor = GUI.contentColor;
             if (isCustomExtreme)
             {
@@ -227,16 +271,22 @@ namespace VRCSnow.Editor
             GUI.contentColor = prevContentColor;
             EditorGUI.indentLevel = prevIndent;
 
-            if (sliderMoved)
+            float result = value;
+            bool actuallyChanged = false;
+            if (sliderMoved && Mathf.Abs(thumbNext - thumbCur) > moveEps)
             {
-                return thumbNext;
+                float decimals = span <= 0.01f ? 100000f : (span <= 0.1f ? 10000f : (span <= 2.5f ? 1000f : 100f));
+                result = Mathf.Clamp(Mathf.Round(thumbNext * decimals) / decimals, softMin, softMax);
+                actuallyChanged = EditorGUI.showMixedValue || !Mathf.Approximately(result, value);
             }
-            if (fieldEdited)
+            else if (fieldEdited && !float.IsNaN(typedVal) && !float.IsInfinity(typedVal))
             {
-                if (float.IsNaN(typedVal) || float.IsInfinity(typedVal)) return value;
-                return Mathf.Clamp(typedVal, hardMin, hardMax);
+                result = Mathf.Clamp(typedVal, hardMin, hardMax);
+                actuallyChanged = EditorGUI.showMixedValue || !Mathf.Approximately(result, value);
             }
-            return value;
+
+            GUI.changed = outerChanged || actuallyChanged;
+            return result;
         }
 
         public static float DrawSoftSlider(

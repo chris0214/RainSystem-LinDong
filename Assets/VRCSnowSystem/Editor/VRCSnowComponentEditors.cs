@@ -1,7 +1,9 @@
 #if UNITY_EDITOR
 using UdonSharpEditor;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using VRC.Udon;
 
 namespace VRCSnow.Editor
 {
@@ -12,7 +14,7 @@ namespace VRCSnow.Editor
     public class VRCSnowWeatherControllerEditor : UnityEditor.Editor
     {
         private static readonly string[] CloudSkyModes = { "独立运行", "驱动 CloudSky / Lite", "跟随 CloudSky / Lite" };
-        private static readonly string[] QualityLabels = { "极致 (Ultra)", "均衡 (Balanced)", "VR 轻量 (Lite)" };
+        private static readonly string[] QualityLabels = { "高 (Ultra)", "中 (Balanced)", "低 (Lite)" };
 
         public override void OnInspectorGUI()
         {
@@ -34,98 +36,110 @@ namespace VRCSnow.Editor
             EditorGUI.BeginChangeCheck();
 
             // 1. Core Weather
-            if (VRCSnowEditorUI.DrawSectionHeader("InspWeather", "基础降雪与风场", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("InspWeather", "降雪与风场", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawField("targetSnowIntensity", "降雪强度", "目标空中降雪强度（0 ~ 1）。");
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("snowDensityMultiplier"), "密度倍率", "GPU 双壳循环雪盒与 6 层远景雪幕密度倍率（滑块 0.2~6.0x，右侧可手输至 12.0x 极端暴风雪）。", 0.2f, 6.0f, 0.1f, 12.0f);
-                DrawField("targetDriftIntensity", "贴地吹雪强度", "贴地风吹雪烟强度（0 ~ 1）。");
-                DrawField("targetWindVelocity", "目标风速 (m/s)", "世界空间风向与风速矢量。");
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetTurbulence"), "湍流紊乱度", "空中雪花乱舞与阵风涡流幅度（滑块 0~2，右侧可手输至 6）。", 0f, 2f, 0f, 6.0f);
-                DrawField("targetSkyAmbientTint", "冬日环境色调", "雪雾与雪花的环境冷暖色调。");
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetSubsurfaceBoost"), "冰蓝背光增益", "雪花与积雪次表面背光散射增益（滑块 0~3，右侧可手输至 6）。", 0f, 3f, 0f, 6.0f);
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("snowDensityMultiplier"), "雪量倍率", "右侧可手输至 12.0。", 0.2f, 6.0f, 0.1f, 12.0f);
+                DrawField("targetDriftIntensity", "贴地吹雪", "贴地吹雪强度（0 ~ 1）。");
+                DrawField("targetWindVelocity", "风向风速 (m/s)", "世界空间风向与风速。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetTurbulence"), "风场扰动", "右侧可手输至 6.0。", 0f, 2f, 0f, 6.0f);
+                DrawField("targetSkyAmbientTint", "环境色调", "雪雾与雪花的环境色调。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("targetSubsurfaceBoost"), "背光增益", "右侧可手输至 6.0。", 0f, 3f, 0f, 6.0f);
                 EditorGUILayout.EndVertical();
             }
 
             // 2. Surface Accumulation & Style
-            if (VRCSnowEditorUI.DrawSectionHeader("InspAccum", "地面积雪与风格控制", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("InspAccum", "地面积雪", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawField("autoAccumulateFromSnowfall", "随降雪自动积雪/融雪", "关闭后可手动固定积雪量（如「雪后放晴」场景）。");
-                if (!ctrl.autoAccumulateFromSnowfall)
+                SerializedProperty autoAccumProp = serializedObject.FindProperty("autoAccumulateFromSnowfall");
+                bool showManualAccum = autoAccumProp != null && !autoAccumProp.boolValue;
+                DrawField("autoAccumulateFromSnowfall", "随降雪自动积雪", "关闭后可手动固定积雪量。");
+                if (showManualAccum)
                 {
-                    DrawField("manualSnowAccumulation", "手动积雪量", "手动锁定的地表积雪覆盖率（0 ~ 1）。");
+                    DrawField("manualSnowAccumulation", "手动积雪量", "手动锁定的地表积雪量（0 ~ 1）。");
                 }
-                DrawField("startPreAccumulated", "进场即已积雪", "勾选后世界加载瞬间直接处于积雪状态，无需等待慢慢堆积。");
-                DrawField("windBuildupWeight", "迎风面积雪权重", "让迎风山坡与建筑迎风侧自然挂雪。");
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowCoverage"), "全局积雪覆盖率 (斑驳 ↔ 铺满)", "0.6=零星薄霜，1.0=自然斑驳石板，1.6~2.0=100% 铺满无缝雪毯（右侧可手输至 4.0）。", 0f, 2f, 0f, 4.0f);
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowThickness"), "全局积雪厚度 (薄霜 ↔ 厚雪)", "同步控制底面压平度、雪边隆起厚度、地形/雪床厚度与脚印深浅（右侧可手输至 4.0）。", 0f, 2f, 0f, 4.0f);
-                DrawField("deepSnowDepthMeters", "特厚物理深雪 (0 ~ 1.0 米)", "0.0m=常规雪景，0.4m=齐小腿，0.7m=齐膝，1.0m=1米齐腰厚雪（屋顶雪帽与地形同步长厚）。");
+                DrawField("startPreAccumulated", "进场即已积雪", "进入世界时直接处于积雪状态。");
+                DrawField("windBuildupWeight", "迎风挂雪", "迎风坡面与建筑侧面挂雪权重。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowCoverage"), "积雪覆盖", "右侧可手输至 4.0。", 0f, 2f, 0f, 4.0f);
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalSnowThickness"), "积雪厚度", "右侧可手输至 4.0。", 0f, 2f, 0f, 4.0f);
+                DrawField("deepSnowDepthMeters", "深雪厚度 (m)", "0 ~ 1.0 米深雪厚度。");
                 SerializedProperty walkProp = serializedObject.FindProperty("deepSnowWalkMode");
                 if (walkProp != null)
                 {
                     walkProp.intValue = EditorGUILayout.Popup(
-                        new GUIContent("深雪行走模式", "趟雪开深沟：脚留在真地面犁出最高 0.88m 深沟；踩在雪顶：抬升可行走雪面碰撞体，适合小个子模型。"),
+                        new GUIContent("行走方式", "趟雪开沟或踩在雪顶上。"),
                         Mathf.Clamp(walkProp.intValue, 0, 1),
-                        new[] { "0 - 趟雪埋腿开深沟 (Wade-Through)", "1 - 踩在厚雪顶上 (Walk-On-Top)" });
+                        new[] { "趟雪", "踩雪顶" });
                 }
-                DrawField("roofSnowCapMaxScaleY", "1 米深雪屋顶雪帽倍增", "特厚深雪推到 1.0 米时，联动 3D 屋顶雪帽的纵向长厚倍率。");
-                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalGlimmerIntensity"), "全局雪晶星闪", "调节全场景雪地微晶星闪总强度（滑块 0~2，右侧可手输至 6）。", 0f, 2f, 0f, 6.0f);
-                DrawField("globalBreakupContrast", "全局雪边破型", "调节积雪边缘自然噪点破型对比度。");
+                DrawField("roofSnowCapMaxScaleY", "屋顶雪帽增厚倍率", "深雪模式下屋顶雪帽的高度倍率。");
+                VRCSnowEditorUI.DrawSoftProperty(serializedObject.FindProperty("globalGlimmerIntensity"), "雪面星闪", "右侧可手输至 6.0。", 0f, 2f, 0f, 6.0f);
+                DrawField("globalBreakupContrast", "边缘破型", "积雪边缘破型对比度。");
                 EditorGUILayout.EndVertical();
             }
 
             // 3. Roof Occlusion & Mask Zones
-            if (VRCSnowEditorUI.DrawSectionHeader("InspOcc", "屋顶防漏雪与 3D 排除盒", true))
+            float prevOccHeight = ctrl.occlusionCameraHeight;
+            if (VRCSnowEditorUI.DrawSectionHeader("InspOcc", "屋顶防雪与排除盒", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawField("useOverheadOcclusion", "启用顶视防漏雪深度图", "自动让室内地板、家具与盆栽不落雪也不积雪。");
-                DrawField("lockOcclusionToWorldCenter", "锁定世界中心（远距不漏雪）", "适合 ≤96×96m 的中小地图：固定覆盖全场景，无论走多远或拉多远视口，远方凉亭/屋檐下都永不漏雪。");
-                if (ctrl.lockOcclusionToWorldCenter)
+                DrawField("useOverheadOcclusion", "屋顶防漏雪", "自动遮挡室内地板和屋檐下的降雪与积雪。");
+                SerializedProperty lockCenterProp = serializedObject.FindProperty("lockOcclusionToWorldCenter");
+                bool showLockCenter = lockCenterProp != null && lockCenterProp.boolValue;
+                DrawField("lockOcclusionToWorldCenter", "锁定世界中心", "中小型地图推荐开启，固定覆盖全场景。");
+                if (showLockCenter)
                 {
-                    DrawField("worldOcclusionCenter", "世界锁定中心坐标", "防漏雪深度相机固定的世界中心点。");
+                    DrawField("worldOcclusionCenter", "锁定中心坐标", "防漏雪深度相机固定的中心点。");
                 }
-                DrawField("staticWorldOcclusion", "静态建筑按需深度模式 (省性能)", "普通静态建筑世界推荐开启：仅在出生、传送或移动超过阈值时拍深度图，平时 0 次额外相机渲染。");
-                DrawField("staticOcclusionMoveThreshold", "静态模式位移刷新阈值 (m)", "角色离开上次拍摄中心超过该距离时自动补拍顶视深度图。");
-                DrawField("occlusionOrthoSize", "防漏雪覆盖半径 (m)", "顶视深度相机半宽（默认 48m = 96×96m 超大覆盖区域）。");
-                DrawField("occlusionResolution", "深度图分辨率", "推荐 2048（在 96×96m 范围内保持 4.68cm 超清屋檐精度）。");
-                DrawField("occlusionSurfaceBias", "表面高度容差 (m)", "微调屋檐边缘判断偏置。");
-                DrawField("occlusionVerticalSoftness", "边缘垂直柔过渡 (m)", "软化屋檐阴影下的雪缘过渡。");
+                DrawField("staticWorldOcclusion", "静态按需刷新", "普通静态世界推荐开启，移动超出阈值才补拍深度图。");
+                DrawField("staticOcclusionMoveThreshold", "位移刷新阈值 (m)", "角色移动超过该距离后自动刷新深度图。");
+                DrawField("occlusionOrthoSize", "防雪半径 (m)", "顶视深度相机半宽（默认 48m）。");
+                DrawField("occlusionCameraHeight", "相机高度 (m)", "顶视深度相机高出地面的距离（默认 64m）。");
+                DrawField("occlusionResolution", "深度图分辨率", "推荐 2048。");
+                DrawField("occlusionSurfaceBias", "高度容差 (m)", "屋檐高度判定容差。");
+                DrawField("occlusionVerticalSoftness", "边缘柔过渡 (m)", "屋檐下方雪缘的垂直过渡距离。");
                 VRCSnowEditorUI.DrawDivider();
-                DrawField("maskZones", "3D 排除/融雪盒 (最多 4 个)", "拖入 VRCSnowMaskZone 物体，手动融化室内走廊、篝火或暖廊附近积雪与地面结冰。");
+                DrawField("maskZones", "局部融雪盒 (最多 4 个)", "拖入 VRCSnowMaskZone 控制篝火、暖廊等局部无雪区。");
                 EditorGUILayout.EndVertical();
             }
 
             // 3b. Persistent Avatar-Snow Footprints & Puff
-            if (VRCSnowEditorUI.DrawSectionHeader("InspFootprints", "多人角色踩雪脚印与扬雪粒子", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("InspFootprints", "踩雪脚印与扬雪", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawField("enableFootprints", "启用角色踩雪脚印", "支持全房间多人同步踩雪凹痕、鞋纹法线与 DX11 硬件曲面细分。");
-                DrawField("footprintSpanMeters", "脚印跟随覆盖范围 (m)", "1024×1024 缓冲对应的正方形边长（默认 11m = 1.07cm/px 超精细精度）。");
-                DrawField("footprintRadiusMeters", "靴印半径 (m)", "单只雪地靴印基础半径。");
-                DrawField("footprintRefillRate", "新雪回填速率", "下雪时旧脚印被风雪慢慢填平的速度。");
-                DrawField("footSnowPuffBurstCount", "迈步扬雪粒子数", "室外雪地迈步时每次踢起的雪粉粒子数（室内自动静默）。");
+                DrawField("enableFootprints", "启用踩雪脚印", "多人同步踩雪凹痕。");
+                DrawField("footprintSpanMeters", "脚印范围 (m)", "脚印贴图跟随覆盖的正方形边长。");
+                DrawField("footprintRadiusMeters", "脚印半径 (m)", "单只鞋印基础半径。");
+                DrawField("footprintRefillRate", "回填速度", "下雪时旧脚印慢慢填平的速度。");
+                DrawField("footSnowPuffBurstCount", "扬雪粒子数", "室外雪地迈步踢起的雪粉数量。");
                 EditorGUILayout.EndVertical();
             }
 
             // 4. CloudSky & Network & Quality
-            if (VRCSnowEditorUI.DrawSectionHeader("InspSync", "天空联动、多人同步与本地画质", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("InspSync", "联动、同步与画质", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 SerializedProperty modeProp = serializedObject.FindProperty("cloudSkySyncMode");
-                modeProp.intValue = EditorGUILayout.Popup("CloudSky 联动模式", modeProp.intValue, CloudSkyModes);
-                DrawField("linkedSkyMaterial", "指定天空盒材质 (可选)", "留空自动使用 RenderSettings.skybox。");
+                if (modeProp != null)
+                {
+                    modeProp.intValue = EditorGUILayout.Popup("CloudSky 联动模式", Mathf.Clamp(modeProp.intValue, 0, CloudSkyModes.Length - 1), CloudSkyModes);
+                }
+                DrawField("linkedSkyMaterial", "指定天空盒材质", "留空自动使用 RenderSettings.skybox。");
                 DrawField("directionalSkyLight", "场景主方向光", "用于世界体检参考及太阳光联动。");
                 DrawField("driveCloudSkySnowChannel", "写入 _WeatherPrecip.y", "仅在你的 CloudSky 支持 _WeatherPrecip.y 降雪通道时开启。");
                 VRCSnowEditorUI.DrawDivider();
-                DrawField("syncWeatherOverNetwork", "开启全房间天气同步", "仅在切换天气时按需同步，零持续网络带宽占用。");
+                DrawField("syncWeatherOverNetwork", "开启全房间天气同步", "仅切换天气时同步，平时不占带宽。");
                 SerializedProperty qProp = serializedObject.FindProperty("qualityTier");
-                qProp.intValue = EditorGUILayout.Popup("本地画质档位 (不同步)", qProp.intValue, QualityLabels);
+                if (qProp != null)
+                {
+                    qProp.intValue = EditorGUILayout.Popup("本地画质档位", Mathf.Clamp(qProp.intValue, 0, QualityLabels.Length - 1), QualityLabels);
+                }
                 EditorGUILayout.EndVertical();
             }
 
             // 5. Internal Rig References (collapsed by default)
-            if (VRCSnowEditorUI.DrawSectionHeader("InspRig", "内部组件与速率配置 (高级)", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("InspRig", "内部组件与速率 (高级)", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawField("snowTransitionSpeed", "天气过渡速率", "降雪强度切换平滑速度。");
@@ -133,30 +147,45 @@ namespace VRCSnow.Editor
                 DrawField("snowMeltSpeed", "停雪融化速率", "晴朗后地表积雪消融速度。");
                 VRCSnowEditorUI.DrawDivider();
                 DrawField("snowRigAnchor", "SnowRigAnchor", "跟随玩家的雪景网格根节点。");
-                DrawField("heroEmitterAnchor", "HeroEmitterAnchor", "近景英雄雪花粒子发射锚点。");
-                DrawField("gpuSnowVolumeRenderer", "GPU 循环雪盒渲染器", "主力 72k 双壳雪片零 CPU 降雪网格。");
-                DrawField("parallaxSnowShellsRenderer", "远景视差雪幕渲染器", "6 层同心雪幕 + 天顶层（含 4.8m 暴风雪近幕）。");
-                DrawField("driftingSnowRenderer", "旧版贴地吹雪渲染器", "仅在开启旧版公告板吹雪时使用。");
-                DrawField("useLegacyBillboardDrift", "启用旧版公告板吹雪 (默认关)", "v1.4+ 已改用 3D Raymarch 贴地体积风雪烟，一般保持关闭。");
-                DrawField("volumetricSnowFogRenderer", "3D 体积雪雾渲染器", "蓝噪声 Raymarch + 远景解析高度雾。");
-                DrawField("heroSnowflakeParticles", "近景英雄雪花粒子", "仅 Ultra 档启用的近景细节雪花。");
-                DrawField("maxHeroEmission", "英雄雪花最大发射率", "Ultra 档近景雪花发射上限。");
-                DrawField("footSnowPuffParticles", "脚步踢雪粉粒子", "室外雪地迈步扬雪粒子系统。");
-                DrawField("footprintTrailA", "脚印双缓冲 RT A", "RT_VRCSnow_FootprintA (1024×1024)。");
-                DrawField("footprintTrailB", "脚印双缓冲 RT B", "RT_VRCSnow_FootprintB (1024×1024)。");
+                DrawField("heroEmitterAnchor", "HeroEmitterAnchor", "近景特写雪花粒子发射锚点。");
+                DrawField("gpuSnowVolumeRenderer", "GPU 体积雪花渲染器", "主降雪体积网格渲染器。");
+                DrawField("parallaxSnowShellsRenderer", "远景视差雪幕渲染器", "多层同心雪幕与天顶层。");
+                DrawField("driftingSnowRenderer", "旧版贴地吹雪渲染器", "仅开启旧版贴地吹雪时使用。");
+                DrawField("useLegacyBillboardDrift", "旧版贴地吹雪", "默认使用体积风雪烟，一般保持关闭。");
+                DrawField("volumetricSnowFogRenderer", "体积雪雾渲染器", "体积雪雾与远景高度雾。");
+                DrawField("heroSnowflakeParticles", "近景特写雪花粒子", "仅高画质档启用的近景雪花粒子。");
+                DrawField("maxHeroEmission", "近景雪花发射上限", "高画质档近景雪花最大发射率。");
+                DrawField("footSnowPuffParticles", "脚步扬雪粒子", "室外雪地迈步扬雪粒子系统。");
+                DrawField("footprintTrailA", "脚印缓冲 RT A", "RT_VRCSnow_FootprintA。");
+                DrawField("footprintTrailB", "脚印缓冲 RT B", "RT_VRCSnow_FootprintB。");
                 DrawField("footprintAccumulateMaterial", "脚印累加材质", "M_VRCSnow_FootprintAccumulate。");
-                DrawField("occlusionDepthCamera", "顶视深度相机", "2048×2048 正交防漏雪深度相机。");
-                DrawField("occlusionDepthTexture", "顶视深度贴图", "RT_VRCSnow_HeightDepth (2048×2048)。");
-                DrawField("deepSnowBlanketRenderers", "1 米深雪毯渲染器列表", "特厚深雪 > 0.015m 时自动显示的曲面细分深雪毯。");
-                DrawField("deepSnowWalkColliderRoots", "踩雪顶碰撞体列表", "切到「踩在厚雪顶上」时随深雪高度同步升降的可行走碰撞体。");
-                DrawField("deepSnowRoofCaps", "联动屋顶雪帽列表", "随特厚深雪同步长厚的 3D 屋顶/墙头雪帽。");
-                DrawField("editorFallbackTarget", "编辑态跟随目标 (可选)", "无本地玩家时的回退跟踪点。");
+                DrawField("occlusionDepthCamera", "防雪深度相机", "正交顶视防漏雪深度相机。");
+                DrawField("occlusionDepthTexture", "防雪深度贴图", "RT_VRCSnow_HeightDepth。");
+                DrawField("deepSnowBlanketRenderers", "深雪毯渲染器列表", "深雪 > 0.015m 时自动显示的深雪毯。");
+                DrawField("deepSnowWalkColliderRoots", "踩雪顶碰撞体列表", "切到「踩雪顶」时随深雪高度升降的碰撞体。");
+                DrawField("deepSnowRoofCaps", "联动屋顶雪帽列表", "随深雪同步增厚的屋顶与墙头雪帽。");
+                DrawField("editorFallbackTarget", "编辑态跟随目标", "无本地玩家时的回退跟踪点。");
                 EditorGUILayout.EndVertical();
             }
 
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
+                if (!Mathf.Approximately(prevOccHeight, ctrl.occlusionCameraHeight) && ctrl.occlusionDepthCamera != null)
+                {
+                    float reqFar = Mathf.Max(200f, ctrl.occlusionCameraHeight + 120f);
+                    if (ctrl.occlusionDepthCamera.farClipPlane < reqFar)
+                    {
+                        Undo.RecordObject(ctrl.occlusionDepthCamera, "Sync VRCSnow Occlusion FarClip");
+                        ctrl.occlusionDepthCamera.farClipPlane = reqFar;
+                        EditorUtility.SetDirty(ctrl.occlusionDepthCamera);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(ctrl.occlusionDepthCamera);
+                        if (ctrl.occlusionDepthCamera.gameObject.scene.IsValid())
+                        {
+                            EditorSceneManager.MarkSceneDirty(ctrl.occlusionDepthCamera.gameObject.scene);
+                        }
+                    }
+                }
                 if (Application.isPlaying)
                 {
                     VRCSnowEditorPresets.SyncProxyToRunningUdon(ctrl);
@@ -234,7 +263,10 @@ namespace VRCSnow.Editor
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("weatherController"), new GUIContent("雪天主控"));
             SerializedProperty idx = serializedObject.FindProperty("presetActionIndex");
-            idx.intValue = EditorGUILayout.Popup("交互触发动作", Mathf.Clamp(idx.intValue, 0, ActionNames.Length - 1), ActionNames);
+            if (idx != null)
+            {
+                idx.intValue = EditorGUILayout.Popup("交互触发动作", Mathf.Clamp(idx.intValue, 0, ActionNames.Length - 1), ActionNames);
+            }
 
             if (EditorGUI.EndChangeCheck())
             {
@@ -254,12 +286,12 @@ namespace VRCSnow.Editor
             VRCSnowRoofSnowShed shed = (VRCSnowRoofSnowShed)target;
             serializedObject.Update();
 
-            EditorGUILayout.LabelField("VRCSnow 斜坡屋顶随机落雪粉", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("沿局部 X 轴屋檐线随机触发雪块滑落与顺风雪粉雾；支持随风速加速触发。", VRCSnowEditorUI.WordWrapMiniStyle);
+            EditorGUILayout.LabelField("VRCSnow 屋顶落雪粉", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("沿局部 X 轴屋檐线随机触发雪块滑落与雪粉雾，风越大越频繁。", VRCSnowEditorUI.WordWrapMiniStyle);
 
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("weatherController"), new GUIContent("雪天主控"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("enableShedding"), new GUIContent("启用自动随机落雪粉"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("enableShedding"), new GUIContent("启用屋顶落雪粉"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("eaveWidth"), new GUIContent("屋檐线长度 (m)"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("minSnowToShed"), new GUIContent("最低起落积雪量"));
             EditorGUILayout.Space(2f);
@@ -285,9 +317,11 @@ namespace VRCSnow.Editor
             EditorGUILayout.Space(4f);
             using (new EditorGUI.DisabledScope(!Application.isPlaying))
             {
-                if (GUILayout.Button("立即测试触发一次落雪粉 (Play Mode)", GUILayout.Height(24f)))
+                if (GUILayout.Button("测试触发", GUILayout.Height(24f)))
                 {
-                    shed.TriggerShedNow();
+                    UdonBehaviour ub = UdonSharpEditorUtility.GetBackingUdonBehaviour(shed);
+                    if (ub != null) ub.SendCustomEvent("TriggerShedNow");
+                    else shed.TriggerShedNow();
                 }
             }
         }

@@ -26,13 +26,19 @@ namespace VRCSnow.Editor
         private static Shader _occDepthOnlyShader;
         private static Texture3D _fallbackBlack3D;
         private static Vector3 _lastCamOrigin = new Vector3(-99999f, -99999f, -99999f);
+        private static float _lastCamOrtho = -1f;
+        private static float _lastCamNear = -1f;
+        private static float _lastCamFar = -1f;
+        private static int _lastCamMask = -1;
         private static bool _hasSnapshot;
         private static VRCSnowWeatherController _cachedController;
         private static bool _controllerLookupDirty = true;
         private static float _lastAppliedEditDeepDepth = -1f;
         private static int _lastAppliedEditWalkMode = -1;
 
-        // Live WYSIWYG refresh tracking for selected NoSnowBlocker air-walls (adopted from VRCRain v1.4.0!)
+        // Live WYSIWYG refresh tracking for selected NoSnowBlocker air-walls (cached on selection change!)
+        private static int _cachedSelGOId;
+        private static Renderer _cachedSelBlockerRenderer;
         private static int _lastSelBlockerId;
         private static Matrix4x4 _lastSelBlockerMatrix;
         private static bool _lastSelBlockerActive;
@@ -102,6 +108,8 @@ namespace VRCSnow.Editor
             EditorApplication.update += OnEditorUpdate;
             EditorApplication.hierarchyChanged -= OnHierarchyChanged;
             EditorApplication.hierarchyChanged += OnHierarchyChanged;
+            Undo.undoRedoPerformed -= OnUndoRedo;
+            Undo.undoRedoPerformed += OnUndoRedo;
             SceneView.duringSceneGui -= OnSceneGUI;
             SceneView.duringSceneGui += OnSceneGUI;
             Camera.onPreCull -= OnCameraPreCull;
@@ -110,6 +118,15 @@ namespace VRCSnow.Editor
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             AssemblyReloadEvents.beforeAssemblyReload -= CleanupAll;
             AssemblyReloadEvents.beforeAssemblyReload += CleanupAll;
+        }
+
+        private static void OnUndoRedo()
+        {
+            _controllerLookupDirty = true;
+            _cachedSelGOId = 0;
+            _cachedSelBlockerRenderer = null;
+            MarkDirty();
+            SceneView.RepaintAll();
         }
 
         private static void OnPlayModeStateChanged(PlayModeStateChange state)
@@ -161,6 +178,7 @@ namespace VRCSnow.Editor
         private static void CleanupAll()
         {
             EditorApplication.hierarchyChanged -= OnHierarchyChanged;
+            Undo.undoRedoPerformed -= OnUndoRedo;
             Camera.onPreCull -= OnCameraPreCull;
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Shader.SetGlobalFloat("_UdonVRCSnow_ShowBlockersInEditor", 0.0f);
@@ -248,59 +266,24 @@ namespace VRCSnow.Editor
                 return;
             }
 
-            // Live WYSIWYG refresh when user drags/scales/rotates a NoSnowBlocker in SceneView!
+            // Live WYSIWYG refresh when user drags/scales/rotates a NoSnowBlocker (selection lookup cached!)
             GameObject activeGO = Selection.activeGameObject;
-            if (activeGO != null)
+            int activeId = activeGO != null ? activeGO.GetInstanceID() : 0;
+            if (activeId != _cachedSelGOId)
             {
-                Renderer blockerR = FindNoSnowBlockerRenderer(activeGO);
-                if (blockerR != null)
-                {
-                    int id = activeGO.GetInstanceID();
-                    Matrix4x4 mat = activeGO.transform.localToWorldMatrix;
-                    bool act = activeGO.activeInHierarchy && blockerR.enabled;
-                    if (id != _lastSelBlockerId || mat != _lastSelBlockerMatrix || act != _lastSelBlockerActive)
-                    {
-                        _lastSelBlockerId = id;
-                        _lastSelBlockerMatrix = mat;
-                        _lastSelBlockerActive = act;
-                        _forceDirty = true;
-                    }
-                }
+                _cachedSelGOId = activeId;
+                _cachedSelBlockerRenderer = activeGO != null ? FindNoSnowBlockerRenderer(activeGO) : null;
             }
-
-            Vector3 focusPos = ctrl.lockOcclusionToWorldCenter ? ctrl.worldOcclusionCenter : ctrl.transform.position;
-            if (!ctrl.lockOcclusionToWorldCenter)
+            if (activeGO != null && _cachedSelBlockerRenderer != null)
             {
-                SceneView sv = SceneView.lastActiveSceneView;
-                if (sv != null && sv.camera != null)
+                Matrix4x4 mat = activeGO.transform.localToWorldMatrix;
+                bool act = activeGO.activeInHierarchy && _cachedSelBlockerRenderer.enabled;
+                if (activeId != _lastSelBlockerId || mat != _lastSelBlockerMatrix || act != _lastSelBlockerActive)
                 {
-                    if (sv.orthographic)
-                    {
-                        focusPos = sv.pivot;
-                    }
-                    else
-                    {
-                        // Anchor toward the actual looked-at world target (up to 72% of ortho radius from camera)
-                        // so distant pavilions/buildings stay dead-center in the 96x96m depth map even when zoomed far out!
-                        Vector3 camPos = sv.camera.transform.position;
-                        Vector3 camFwd = sv.camera.transform.forward;
-                        float maxReach = Mathf.Max(8f, ctrl.occlusionOrthoSize * 0.72f);
-                        int solidMask = ~((1 << 1) | (1 << 2) | (1 << 5) | (1 << 13) | (1 << 14));
-                        if (Physics.Raycast(camPos, camFwd, out RaycastHit hit, 160f, solidMask))
-                        {
-                            Vector3 anchor = Vector3.MoveTowards(camPos, hit.point, Mathf.Min(hit.distance, maxReach));
-                            focusPos = new Vector3(anchor.x, hit.point.y, anchor.z);
-                        }
-                        else
-                        {
-                            Vector3 anchor = Vector3.MoveTowards(camPos, sv.pivot, Mathf.Min(Vector3.Distance(camPos, sv.pivot), maxReach));
-                            focusPos = new Vector3(anchor.x, Mathf.Min(camPos.y, sv.pivot.y), anchor.z);
-                        }
-                    }
-                }
-                else if (ctrl.editorFallbackTarget != null)
-                {
-                    focusPos = ctrl.editorFallbackTarget.position;
+                    _lastSelBlockerId = activeId;
+                    _lastSelBlockerMatrix = mat;
+                    _lastSelBlockerActive = act;
+                    _forceDirty = true;
                 }
             }
 
@@ -310,6 +293,39 @@ namespace VRCSnow.Editor
             if (ctrl.useOverheadOcclusion && occRT != null && (_forceDirty || now >= _nextOccTime))
             {
                 _nextOccTime = now + 0.25;
+                Vector3 focusPos = ctrl.lockOcclusionToWorldCenter ? ctrl.worldOcclusionCenter : ctrl.transform.position;
+                if (!ctrl.lockOcclusionToWorldCenter)
+                {
+                    SceneView sv = SceneView.lastActiveSceneView;
+                    if (sv != null && sv.camera != null)
+                    {
+                        if (sv.orthographic)
+                        {
+                            focusPos = sv.pivot;
+                        }
+                        else
+                        {
+                            Vector3 camPos = sv.camera.transform.position;
+                            Vector3 camFwd = sv.camera.transform.forward;
+                            float maxReach = Mathf.Max(8f, ctrl.occlusionOrthoSize * 0.72f);
+                            int solidMask = ~((1 << 1) | (1 << 4) | (1 << 5) | (1 << 13) | (1 << 14));
+                            if (Physics.Raycast(camPos, camFwd, out RaycastHit hit, 160f, solidMask, QueryTriggerInteraction.Ignore))
+                            {
+                                Vector3 anchor = Vector3.MoveTowards(camPos, hit.point, Mathf.Min(hit.distance, maxReach));
+                                focusPos = new Vector3(anchor.x, hit.point.y, anchor.z);
+                            }
+                            else
+                            {
+                                Vector3 anchor = Vector3.MoveTowards(camPos, sv.pivot, Mathf.Min(Vector3.Distance(camPos, sv.pivot), maxReach));
+                                focusPos = new Vector3(anchor.x, Mathf.Min(camPos.y, sv.pivot.y), anchor.z);
+                            }
+                        }
+                    }
+                    else if (ctrl.editorFallbackTarget != null)
+                    {
+                        focusPos = ctrl.editorFallbackTarget.position;
+                    }
+                }
                 CaptureEditModeOcclusion(ctrl, srcOccCam, occRT, focusPos);
             }
 
@@ -364,27 +380,31 @@ namespace VRCSnow.Editor
                 : (Mathf.Round(focusPos.y * 0.5f) * 2.0f + ctrl.occlusionCameraHeight);
             Vector3 origin = new Vector3(sx, sy, sz);
 
-            if (!_forceDirty && _hasSnapshot && (origin - _lastCamOrigin).sqrMagnitude < 0.01f)
+            float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
+            float farP = Mathf.Max(200f, Mathf.Max((srcOccCam != null ? srcOccCam.farClipPlane : 200f), Mathf.Max(4f, ctrl.occlusionCameraHeight) + 120f));
+            int baseMask = (srcOccCam != null)
+                ? (srcOccCam.cullingMask | (1 << 2))
+                : ~VRCSnowQuickSetupDrawer.ExcludedOcclusionLayers;
+            int effMask = baseMask & ~VRCSnowQuickSetupDrawer.ExcludedOcclusionLayers;
+
+            bool camParamsMatch = Mathf.Abs(ortho - _lastCamOrtho) < 0.01f
+                               && Mathf.Abs(nearP - _lastCamNear) < 0.001f
+                               && Mathf.Abs(farP - _lastCamFar) < 0.1f
+                               && effMask == _lastCamMask;
+            if (!_forceDirty && _hasSnapshot && camParamsMatch && (origin - _lastCamOrigin).sqrMagnitude < 0.01f)
             {
                 return;
             }
 
-            float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
-            float farP = (srcOccCam != null) ? Mathf.Max(120f, srcOccCam.farClipPlane) : 140f;
-
             // CRITICAL (VRCRain v1.4.0 pattern): Push _UdonVRCSnow_OccOrigin BEFORE _hiddenPreviewCam.Render()
             // so VRCSnow_NoSnowBlocker's OverheadSnowOcclusionDepthWrite pass matches _WorldSpaceCameraPos!
             Shader.SetGlobalVector("_UdonVRCSnow_OccOrigin", new Vector4(sx, sy, sz, 1.0f / diam));
-            Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, ctrl.occlusionSurfaceBias, ctrl.occlusionVerticalSoftness));
+            Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, Mathf.Max(0f, ctrl.occlusionSurfaceBias), Mathf.Max(0.01f, ctrl.occlusionVerticalSoftness)));
 
             _hiddenPreviewCam.orthographicSize = ortho;
             _hiddenPreviewCam.nearClipPlane = nearP;
             _hiddenPreviewCam.farClipPlane = farP;
-            const int alwaysExcluded = (1 << 1) | (1 << 4) | (1 << 14);
-            int baseMask = (srcOccCam != null)
-                ? srcOccCam.cullingMask
-                : ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
-            _hiddenPreviewCam.cullingMask = baseMask & ~alwaysExcluded;
+            _hiddenPreviewCam.cullingMask = effMask;
             _hiddenPreviewCam.targetTexture = occRT;
             _hiddenPreviewCam.transform.position = origin;
             _hiddenPreviewCam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
@@ -406,6 +426,10 @@ namespace VRCSnow.Editor
             _hiddenPreviewCam.targetTexture = null;
 
             _lastCamOrigin = origin;
+            _lastCamOrtho = ortho;
+            _lastCamNear = nearP;
+            _lastCamFar = farP;
+            _lastCamMask = effMask;
             _hasSnapshot = true;
             SceneView.RepaintAll();
         }
@@ -470,11 +494,12 @@ namespace VRCSnow.Editor
             if (ctrl.useOverheadOcclusion && occRT != null && _hasSnapshot)
             {
                 if (!occRT.IsCreated()) occRT.Create();
-                float invDiam = 1.0f / Mathf.Max(2f, ctrl.occlusionOrthoSize * 2f);
-                float nearP = (srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f;
-                float farP = (srcOccCam != null) ? Mathf.Max(120f, srcOccCam.farClipPlane) : 140f;
+                float effOrtho = _lastCamOrtho > 0.1f ? _lastCamOrtho : Mathf.Clamp(ctrl.occlusionOrthoSize, 4f, 96f);
+                float invDiam = 1.0f / Mathf.Max(2f, effOrtho * 2f);
+                float nearP = _lastCamNear > 0f ? _lastCamNear : ((srcOccCam != null) ? srcOccCam.nearClipPlane : 0.5f);
+                float farP = _lastCamFar > 0f ? _lastCamFar : Mathf.Max(200f, Mathf.Max((srcOccCam != null ? srcOccCam.farClipPlane : 200f), ctrl.occlusionCameraHeight + 120f));
                 Shader.SetGlobalVector("_UdonVRCSnow_OccOrigin", new Vector4(_lastCamOrigin.x, _lastCamOrigin.y, _lastCamOrigin.z, invDiam));
-                Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, ctrl.occlusionSurfaceBias, ctrl.occlusionVerticalSoftness));
+                Shader.SetGlobalVector("_UdonVRCSnow_OccRange", new Vector4(nearP, farP, Mathf.Max(0f, ctrl.occlusionSurfaceBias), Mathf.Max(0.01f, ctrl.occlusionVerticalSoftness)));
                 Shader.SetGlobalTexture("_UdonVRCSnow_OccDepthTex", occRT);
                 float rtW = Mathf.Max(1f, (float)occRT.width);
                 float rtH = Mathf.Max(1f, (float)occRT.height);
@@ -536,15 +561,25 @@ namespace VRCSnow.Editor
                 }
             }
 
-            if (ctrl.deepSnowRoofCaps != null)
+            if (ctrl.deepSnowRoofCaps != null && ctrl.deepSnowRoofCaps.Length > 0)
             {
                 float capMul = Mathf.Lerp(1.0f, Mathf.Max(1.0f, ctrl.roofSnowCapMaxScaleY), deepD);
-                bool hasBase = (ctrl.deepSnowRoofCapBaseScaleY != null && ctrl.deepSnowRoofCapBaseScaleY.Length == ctrl.deepSnowRoofCaps.Length);
+                if (ctrl.deepSnowRoofCapBaseScaleY == null || ctrl.deepSnowRoofCapBaseScaleY.Length != ctrl.deepSnowRoofCaps.Length)
+                {
+                    float[] bases = new float[ctrl.deepSnowRoofCaps.Length];
+                    for (int bi = 0; bi < ctrl.deepSnowRoofCaps.Length; bi++)
+                    {
+                        Transform capB = ctrl.deepSnowRoofCaps[bi];
+                        bases[bi] = (capB != null) ? Mathf.Max(0.05f, capB.localScale.y) : 1.0f;
+                    }
+                    ctrl.deepSnowRoofCapBaseScaleY = bases;
+                    EditorUtility.SetDirty(ctrl);
+                }
                 for (int i = 0; i < ctrl.deepSnowRoofCaps.Length; i++)
                 {
                     Transform cap = ctrl.deepSnowRoofCaps[i];
                     if (cap == null || cap.gameObject == selectedGO) continue;
-                    float baseY = hasBase ? Mathf.Max(0.05f, ctrl.deepSnowRoofCapBaseScaleY[i]) : Mathf.Max(0.05f, cap.localScale.y);
+                    float baseY = Mathf.Max(0.05f, ctrl.deepSnowRoofCapBaseScaleY[i]);
                     float targetY = baseY * capMul;
                     Vector3 sc = cap.localScale;
                     if (Mathf.Abs(sc.y - targetY) > 0.002f)
@@ -578,7 +613,8 @@ namespace VRCSnow.Editor
             if (ctrl == null) return;
 
             Handles.BeginGUI();
-            float w = HudExpanded ? 548f : 112f;
+            float desiredW = HudExpanded ? 536f : 90f;
+            float w = Mathf.Max(90f, Mathf.Min(desiredW, sv.position.width - 20f));
             float h = 28f;
             Rect area = new Rect(10f, sv.position.height - 56f, w, h);
 
@@ -587,6 +623,7 @@ namespace VRCSnow.Editor
             if (GUILayout.Button(HudExpanded ? "VRCSnow ▾" : "VRCSnow ▸", EditorStyles.miniButton, GUILayout.Width(76f)))
             {
                 HudExpanded = !HudExpanded;
+                GUIUtility.ExitGUI();
             }
 
             if (HudExpanded)
@@ -600,15 +637,15 @@ namespace VRCSnow.Editor
                 if (GUILayout.Button("雾", EditorStyles.miniButtonRight, GUILayout.Width(26f))) VRCSnowEditorPresets.ApplyFoggyPresetMenu();
 
                 GUILayout.Space(4f);
-                if (GUILayout.Button(new GUIContent("斑驳", "自然斑驳石板积雪（覆盖率 1.0 / 厚度 0.78）"), EditorStyles.miniButtonLeft, GUILayout.Width(36f)))
+                if (GUILayout.Button(new GUIContent("斑驳", "覆盖 1.00 / 厚度 0.80"), EditorStyles.miniButtonLeft, GUILayout.Width(36f)))
                 {
-                    ApplyQuickCover(ctrl, 0.98f, 0.76f, 0.0f);
+                    ApplyQuickCover(ctrl, 1.00f, 0.80f, 0.0f);
                 }
-                if (GUILayout.Button(new GUIContent("厚雪", "100% 铺满厚雪毯（覆盖率 1.80 / 厚度 1.55）"), EditorStyles.miniButtonMid, GUILayout.Width(36f)))
+                if (GUILayout.Button(new GUIContent("铺满", "覆盖 1.80 / 厚度 1.55"), EditorStyles.miniButtonMid, GUILayout.Width(36f)))
                 {
                     ApplyQuickCover(ctrl, 1.80f, 1.55f, 0.0f);
                 }
-                if (GUILayout.Button(new GUIContent("1米雪", "1.0 米特厚深雪（庭院深雪 + 地形 + 屋顶雪帽同步长厚）"), EditorStyles.miniButtonRight, GUILayout.Width(44f)))
+                if (GUILayout.Button(new GUIContent("深雪", "1.0m 深雪，深雪毯与屋顶雪帽同步加厚"), EditorStyles.miniButtonRight, GUILayout.Width(36f)))
                 {
                     ApplyQuickCover(ctrl, 1.88f, 1.85f, 1.0f);
                 }

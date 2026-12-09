@@ -12,8 +12,7 @@ Material:
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
-  m_InvalidKeywords:
-  - _LINKVRCSNOWWEATHER_ON
+  m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
@@ -34,28 +33,30 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BacklitTranslucency: 0.42
-    - _BeadStrength: 0.65
-    - _BlurStrength: 0.00678
-    - _CrustDetail: 0.88
-    - _FresnelStrength: 0.45
-    - _FrostAmount: 1.25
-    - _FrostOpacity: 0.339
-    - _GlassReflection: 0.62
-    - _IceDetailScale: 6
-    - _IceDispersion: 0
-    - _IceParallaxDepth: 0.0469
-    - _IceTiling: 0.4
-    - _IceVariation: 1
+    - _BacklitTranslucency: 0.24
+    - _BeadStrength: 0.72
+    - _BlurStrength: 0.0052
+    - _CrustDetail: 1.05
+    - _EdgeFrostBias: 0.58
+    - _FresnelStrength: 0.22
+    - _FrostAmount: 0.62
+    - _FrostOpacity: 0.24
+    - _GlassReflection: 0.36
+    - _IceDetailScale: 2.6
+    - _IceDispersion: 0.0003
+    - _IceParallaxDepth: 0.016
+    - _IceTiling: 0.85
+    - _IceVariation: 0.88
     - _LinkVRCSnowWeather: 1
     - _MaxGrabHDR: 6
-    - _MinFrostBase: 0.58
-    - _NormalStrength: 1.8
+    - _MinFrostBase: 0.25
+    - _NormalStrength: 0.92
     - _RandomSeed: 13.7
-    - _RefractionStrength: 0.04
-    - _SparkleStrength: 0.86
+    - _RefractionStrength: 0.02
+    - _SparkleStrength: 0.72
+    - _UsePaneUVEdge: 1
     m_Colors:
-    - _FrostColor: {r: 0.94, g: 0.98, b: 1, a: 1}
-    - _GlassTint: {r: 0.95, g: 0.99, b: 1, a: 1}
-    - _IceDeepTint: {r: 0.76, g: 0.9, b: 0.99, a: 1}
+    - _FrostColor: {r: 0.97, g: 0.98, b: 0.99, a: 1}
+    - _GlassTint: {r: 1, g: 1, b: 1, a: 1}
+    - _IceDeepTint: {r: 0.96, g: 0.98, b: 1, a: 1}
   m_BuildTextureStacks: []

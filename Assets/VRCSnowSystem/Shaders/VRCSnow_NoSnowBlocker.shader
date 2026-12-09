@@ -15,7 +15,7 @@ Shader "VRCSnow/Utility/NoSnowBlocker"
             // porches & custom dry indoor shelters (unlimited count & arbitrary mesh shapes!),
             // while ForceNoShadowCasting + zero ShadowCaster pass guarantees ZERO real light shadows!
             "Queue" = "AlphaTest+49"
-            "RenderType" = "Opaque"
+            "RenderType" = "VRCSnowBlocker"
             "IgnoreProjector" = "True"
             "ForceNoShadowCasting" = "True"
         }

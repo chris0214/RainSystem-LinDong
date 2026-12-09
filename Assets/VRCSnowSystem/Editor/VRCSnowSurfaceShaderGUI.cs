@@ -56,75 +56,75 @@ namespace VRCSnow.Editor
             }
 
             // 2. Snow Accumulation & Windward Buildup
-            if (VRCSnowEditorUI.DrawSectionHeader("SnowAccum", "积雪分布、迎风挂雪与破型", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("SnowAccum", "积雪分布", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawProp(materialEditor, props, "_UseRoofOcclusion", "屋顶与排除盒自动防积雪");
+                DrawProp(materialEditor, props, "_UseRoofOcclusion", "屋顶自动防雪");
                 if (!isTerrain)
                 {
                     DrawProp(materialEditor, props, "_UseLocalUV", "移动物体锁 UV");
-                    DrawProp(materialEditor, props, "_UseTriplanar", "三平面防斜面拉伸 (Triplanar)");
+                    DrawProp(materialEditor, props, "_UseTriplanar", "三平面映射 (Triplanar)");
                 }
-                DrawProp(materialEditor, props, "_SnowScale", "世界积雪平铺尺度");
-                DrawProp(materialEditor, props, "_SnowCoverage", "积雪覆盖倍率");
-                DrawProp(materialEditor, props, "_SnowThickness", "积雪厚度倍率");
-                DrawProp(materialEditor, props, "_SlopeCutoff", "坡度截止阈值");
-                DrawProp(materialEditor, props, "_SlopeFalloff", "坡度过渡柔度");
-                DrawProp(materialEditor, props, "_WindBuildupMul", "迎风面积雪权重");
-                DrawProp(materialEditor, props, "_TransitionSharpness", "雪边锐利度");
-                DrawProp(materialEditor, props, "_BreakupIntensity", "噪点破型强度");
-                DrawProp(materialEditor, props, "_CreviceFill", "缝隙优先填充");
-                DrawProp(materialEditor, props, "_HeightOffset", "积雪高度偏置 (Z Offset)");
-                if (isTerrain) DrawProp(materialEditor, props, "_SnowDisplaceHeight", "可选地形柔和雪堆隆起 (m)");
+                DrawProp(materialEditor, props, "_SnowScale", "平铺缩放");
+                DrawProp(materialEditor, props, "_SnowCoverage", "积雪覆盖");
+                DrawProp(materialEditor, props, "_SnowThickness", "积雪厚度");
+                DrawProp(materialEditor, props, "_SlopeCutoff", "坡度阈值");
+                DrawProp(materialEditor, props, "_SlopeFalloff", "坡度过渡");
+                DrawProp(materialEditor, props, "_WindBuildupMul", "迎风挂雪");
+                DrawProp(materialEditor, props, "_TransitionSharpness", "边缘锐度");
+                DrawProp(materialEditor, props, "_BreakupIntensity", "噪点破型");
+                DrawProp(materialEditor, props, "_CreviceFill", "缝隙填充");
+                DrawProp(materialEditor, props, "_HeightOffset", "高度偏置");
+                if (isTerrain) DrawProp(materialEditor, props, "_SnowDisplaceHeight", "地形雪堆隆起 (m)");
                 EditorGUILayout.EndVertical();
             }
 
-            // 3. Snow Optics & VR World-Space Sparkle
-            if (VRCSnowEditorUI.DrawSectionHeader("SnowOptics", "雪面质感与 VR 无眩晕微晶星闪", true))
+            // 3. Snow Optics & Sparkle
+            if (VRCSnowEditorUI.DrawSectionHeader("SnowOptics", "雪面质感与星闪", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawProp(materialEditor, props, "_SnowColor", "新雪表层色");
-                DrawProp(materialEditor, props, "_SnowShadowTint", "暗部与次表面冰蓝色");
-                DrawProp(materialEditor, props, "_SnowSmoothness", "雪面光滑度");
-                DrawProp(materialEditor, props, "_SnowNormalScale", "宏观风吹雪法线起伏");
-                DrawProp(materialEditor, props, "_PowderNormalScale", "近景细粉雪微颗粒法线");
-                DrawProp(materialEditor, props, "_SnowFlatten", "底面凹凸压平度");
-                DrawProp(materialEditor, props, "_SubsurfaceStrength", "冰蓝背光散射强度");
-                DrawProp(materialEditor, props, "_SnowVelvet", "多孔雪绒逆向柔亮 (Velvet)");
-                DrawProp(materialEditor, props, "_WetEdgeDarken", "雪边湿润暗砖/石润边");
-                DrawProp(materialEditor, props, "_IceGlazeStrength", "缝隙寒冰微釉反光");
+                DrawProp(materialEditor, props, "_SnowColor", "雪面颜色");
+                DrawProp(materialEditor, props, "_SnowShadowTint", "暗部冷色调");
+                DrawProp(materialEditor, props, "_SnowSmoothness", "光滑度");
+                DrawProp(materialEditor, props, "_SnowNormalScale", "大法线起伏");
+                DrawProp(materialEditor, props, "_PowderNormalScale", "细颗粒法线");
+                DrawProp(materialEditor, props, "_SnowFlatten", "底面压平");
+                DrawProp(materialEditor, props, "_SubsurfaceStrength", "背光散射");
+                DrawProp(materialEditor, props, "_SnowVelvet", "绒感柔亮");
+                DrawProp(materialEditor, props, "_WetEdgeDarken", "湿边压暗");
+                DrawProp(materialEditor, props, "_IceGlazeStrength", "缝隙微冰反光");
                 VRCSnowEditorUI.DrawDivider();
-                DrawProp(materialEditor, props, "_GlimmerIntensity", "Chermain 物理微晶星闪强度");
-                DrawProp(materialEditor, props, "_GlimmerDensity", "晶粒密度");
-                DrawProp(materialEditor, props, "_GlimmerThreshold", "星闪触发阈值");
+                DrawProp(materialEditor, props, "_GlimmerIntensity", "星闪强度");
+                DrawProp(materialEditor, props, "_GlimmerDensity", "星闪密度");
+                DrawProp(materialEditor, props, "_GlimmerThreshold", "星闪阈值");
                 EditorGUILayout.EndVertical();
             }
 
             // 3b. Persistent Avatar-Snow Footprint Trail & 3D Sink
-            if (VRCSnowEditorUI.DrawSectionHeader("SnowFootprints", "角色踩雪脚印与 3D 凹陷", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("SnowFootprints", "踩雪脚印与凹陷", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawProp(materialEditor, props, "_FootprintStrength", "脚印凹凸与暗部显影强度");
-                if (!isTerrain) DrawProp(materialEditor, props, "_EnableVertexSink", "开启 3D 顶点凹陷（仅用于高密雪地网格）");
-                DrawProp(materialEditor, props, "_FootprintSinkDepth", "3D 脚印下陷深度 (m)");
-                DrawProp(materialEditor, props, "_FootprintRimHeight", "脚印外圈挤雪隆起 (m)");
-                DrawProp(materialEditor, props, "_DeepSnowLiftMul", "1 米特厚物理深雪抬升倍率");
-                DrawProp(materialEditor, props, "_HideBelowGround", "室内/屋檐下自动沉入地板隐藏");
-                DrawProp(materialEditor, props, "_TessFactor", "DX11 自适应脚印曲面细分倍率 (1~8x)");
-                DrawProp(materialEditor, props, "_TessMaxDist", "曲面细分生效距离 (m)");
+                DrawProp(materialEditor, props, "_FootprintStrength", "脚印显影强度");
+                if (!isTerrain) DrawProp(materialEditor, props, "_EnableVertexSink", "顶点凹陷");
+                DrawProp(materialEditor, props, "_FootprintSinkDepth", "下陷深度 (m)");
+                DrawProp(materialEditor, props, "_FootprintRimHeight", "边缘挤雪 (m)");
+                DrawProp(materialEditor, props, "_DeepSnowLiftMul", "深雪抬升倍率");
+                DrawProp(materialEditor, props, "_HideBelowGround", "室内自动沉入隐藏");
+                DrawProp(materialEditor, props, "_TessFactor", "曲面细分倍率");
+                DrawProp(materialEditor, props, "_TessMaxDist", "细分距离 (m)");
                 EditorGUILayout.EndVertical();
             }
 
             // 4. Snow Core Textures & Fallback
-            if (VRCSnowEditorUI.DrawSectionHeader("SnowMaps", "雪效公用贴图、渲染队列与离线预览", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("SnowMaps", "雪效贴图与设置", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawTexLine(materialEditor, props, "_SnowMaskTex", "积雪遮罩打包图 (RGBA)");
-                DrawTexLine(materialEditor, props, "_SnowNormalTex", "宏观雪坡法线");
-                DrawTexLine(materialEditor, props, "_SnowPowderNormalTex", "近景糖粉微颗粒法线");
-                DrawTexLine(materialEditor, props, "_SnowGlintDictTex", "Chermain 2020 星闪字典");
+                DrawTexLine(materialEditor, props, "_SnowMaskTex", "积雪遮罩图 (RGBA)");
+                DrawTexLine(materialEditor, props, "_SnowNormalTex", "雪坡法线");
+                DrawTexLine(materialEditor, props, "_SnowPowderNormalTex", "细粉法线");
+                DrawTexLine(materialEditor, props, "_SnowGlintDictTex", "星闪字典贴图");
                 VRCSnowEditorUI.DrawDivider();
-                DrawProp(materialEditor, props, "_FallbackSnow", "无主控时预览积雪量");
+                DrawProp(materialEditor, props, "_FallbackSnow", "无主控预览积雪量");
                 materialEditor.EnableInstancingField();
                 materialEditor.RenderQueueField();
                 EditorGUILayout.EndVertical();
@@ -132,18 +132,40 @@ namespace VRCSnow.Editor
 
             if (EditorGUI.EndChangeCheck())
             {
-                EditorUtility.SetDirty(mat);
+                for (int i = 0; i < materialEditor.targets.Length; i++)
+                {
+                    if (materialEditor.targets[i] != null) EditorUtility.SetDirty(materialEditor.targets[i]);
+                }
             }
+        }
+
+        internal static bool HasAnyMissingSnowMaps(Object[] targets)
+        {
+            if (targets == null) return false;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                Material m = targets[i] as Material;
+                if (m == null) continue;
+                if ((m.HasProperty("_SnowMaskTex") && m.GetTexture("_SnowMaskTex") == null)
+                    || (m.HasProperty("_SnowNormalTex") && m.GetTexture("_SnowNormalTex") == null)
+                    || (m.HasProperty("_SnowPowderNormalTex") && m.GetTexture("_SnowPowderNormalTex") == null)
+                    || (m.HasProperty("_SnowGlintDictTex") && m.GetTexture("_SnowGlintDictTex") == null))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static void DrawTopToolbar(MaterialEditor editor, Material mat, bool isTerrain)
         {
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label(isTerrain ? "VRCSnow 4层地形积雪" : "VRCSnow 写实积雪表面", EditorStyles.boldLabel);
+            GUILayout.Label(isTerrain ? "VRCSnow 地形积雪" : "VRCSnow 积雪表面", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("补全雪效贴图", EditorStyles.miniButtonLeft, GUILayout.Width(86f)))
             {
-                AutoFillSnowTextures(mat);
+                AutoFillSnowTextures(editor.targets);
+                GUIUtility.ExitGUI();
             }
             if (GUILayout.Button("控制面板", EditorStyles.miniButtonRight, GUILayout.Width(64f)))
             {
@@ -151,10 +173,18 @@ namespace VRCSnow.Editor
             }
             EditorGUILayout.EndHorizontal();
 
-            bool missingMaps = (mat.GetTexture("_SnowMaskTex") == null || mat.GetTexture("_SnowNormalTex") == null);
-            if (missingMaps)
+            if (HasAnyMissingSnowMaps(editor.targets))
             {
-                EditorGUILayout.HelpBox("缺少雪效公用贴图，点击右上角「补全雪效贴图」即可一键填入。", MessageType.Warning);
+                EditorGUILayout.HelpBox("缺少雪效公用贴图，点击右上角「补全雪效贴图」填入。", MessageType.Warning);
+            }
+        }
+
+        public static void AutoFillSnowTextures(Object[] targets)
+        {
+            if (targets == null) return;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                if (targets[i] is Material m) AutoFillSnowTextures(m);
             }
         }
 
@@ -215,8 +245,10 @@ namespace VRCSnow.Editor
                 return;
             }
 
+            EditorGUI.BeginChangeCheck();
+
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label("VRCSnow 积雪植物与灌木", EditorStyles.boldLabel);
+            GUILayout.Label("VRCSnow 积雪植物", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("控制面板", EditorStyles.miniButton, GUILayout.Width(64f)))
             {
@@ -233,33 +265,46 @@ namespace VRCSnow.Editor
                 MaterialProperty bump = FindProperty("_BumpMap", props, false);
                 MaterialProperty bScale = FindProperty("_BumpScale", props, false);
                 if (bump != null) materialEditor.TexturePropertySingleLine(new GUIContent("叶脉法线"), bump, bScale);
+                if (main != null) materialEditor.TextureScaleOffsetProperty(main);
                 DrawP(materialEditor, props, "_Cutoff", "镂空阈值");
-                DrawP(materialEditor, props, "_Glossiness", "叶片基础光滑度");
+                DrawP(materialEditor, props, "_Glossiness", "叶片光滑度");
+                DrawP(materialEditor, props, "_Metallic", "基础金属度");
                 EditorGUILayout.EndVertical();
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("FolWind", "积雪压弯与寒风摇摆", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("FolWind", "积雪压弯与风摆", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawP(materialEditor, props, "_UseRoofOcclusion", "屋顶与排除盒自动防雪静止");
-                DrawP(materialEditor, props, "_SnowWeightDroop", "积雪负重枝叶下垂 (m)");
-                DrawP(materialEditor, props, "_WindSwayStrength", "寒风摇摆幅度 (m)");
+                DrawP(materialEditor, props, "_UseRoofOcclusion", "屋顶下自动防雪并静止");
+                DrawP(materialEditor, props, "_SnowWeightDroop", "积雪下垂 (m)");
+                DrawP(materialEditor, props, "_WindSwayStrength", "风摆幅度 (m)");
                 DrawP(materialEditor, props, "_WindFlutterFreq", "摇摆频率");
                 EditorGUILayout.EndVertical();
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("FolSnow", "叶片挂雪与背光透射", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("FolSnow", "叶片挂雪与透射", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 DrawP(materialEditor, props, "_SnowColor", "顶面挂雪色");
                 DrawP(materialEditor, props, "_SnowShadowTint", "冰霜冷色调");
-                DrawP(materialEditor, props, "_SnowCoverage", "叶片挂雪覆盖率");
+                DrawP(materialEditor, props, "_SnowCoverage", "挂雪覆盖率");
                 DrawP(materialEditor, props, "_SnowFrostRim", "叶缘冰霜比例");
                 DrawP(materialEditor, props, "_SnowSmoothness", "挂雪光滑度");
                 DrawP(materialEditor, props, "_TranslucencyColor", "背光透射色");
                 DrawP(materialEditor, props, "_TranslucencyStrength", "背光透射强度");
-                DrawP(materialEditor, props, "_FallbackSnow", "无主控时预览积雪量");
+                DrawP(materialEditor, props, "_FallbackSnow", "无主控预览积雪量");
+                VRCSnowEditorUI.DrawDivider();
+                materialEditor.EnableInstancingField();
+                materialEditor.RenderQueueField();
                 EditorGUILayout.EndVertical();
+            }
+
+            if (EditorGUI.EndChangeCheck())
+            {
+                for (int i = 0; i < materialEditor.targets.Length; i++)
+                {
+                    if (materialEditor.targets[i] != null) EditorUtility.SetDirty(materialEditor.targets[i]);
+                }
             }
         }
 
@@ -287,11 +332,12 @@ namespace VRCSnow.Editor
             EditorGUI.BeginChangeCheck();
 
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label("VRCSnow 非破坏式积雪叠加层", EditorStyles.boldLabel);
+            GUILayout.Label("VRCSnow 积雪叠加层", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("补全雪效贴图", EditorStyles.miniButtonLeft, GUILayout.Width(86f)))
             {
-                VRCSnowSurfaceShaderGUI.AutoFillSnowTextures(mat);
+                VRCSnowSurfaceShaderGUI.AutoFillSnowTextures(materialEditor.targets);
+                GUIUtility.ExitGUI();
             }
             if (GUILayout.Button("控制面板", EditorStyles.miniButtonRight, GUILayout.Width(64f)))
             {
@@ -299,62 +345,61 @@ namespace VRCSnow.Editor
             }
             EditorGUILayout.EndHorizontal();
 
-            bool missingMaps = (mat.GetTexture("_SnowMaskTex") == null || mat.GetTexture("_SnowNormalTex") == null);
-            if (missingMaps)
+            if (VRCSnowSurfaceShaderGUI.HasAnyMissingSnowMaps(materialEditor.targets))
             {
-                EditorGUILayout.HelpBox("缺少雪效公用贴图，点击右上角「补全雪效贴图」即可一键填入。", MessageType.Warning);
+                EditorGUILayout.HelpBox("缺少雪效公用贴图，点击右上角「补全雪效贴图」填入。", MessageType.Warning);
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("OvAccum", "积雪覆盖、防雪遮挡与迎风挂雪", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("OvAccum", "积雪分布", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawO(materialEditor, props, "_OverlayOpacity", "叠加层总显影强度");
-                DrawO(materialEditor, props, "_UseRoofOcclusion", "屋顶、防雪空气墙与排除盒自动防积雪");
+                DrawO(materialEditor, props, "_OverlayOpacity", "叠加不透明度");
+                DrawO(materialEditor, props, "_UseRoofOcclusion", "屋顶自动防雪");
                 DrawO(materialEditor, props, "_UseLocalUV", "移动物体锁 UV");
-                DrawO(materialEditor, props, "_UseTriplanar", "三平面防斜面拉伸 (Triplanar)");
-                DrawO(materialEditor, props, "_Cull", "剔除面 (双面模型可选 Off)");
+                DrawO(materialEditor, props, "_UseTriplanar", "三平面映射 (Triplanar)");
+                DrawO(materialEditor, props, "_Cull", "背面剔除");
                 VRCSnowEditorUI.DrawDivider();
-                DrawO(materialEditor, props, "_SnowScale", "世界积雪平铺尺度");
-                DrawO(materialEditor, props, "_SnowCoverage", "积雪覆盖倍率");
-                DrawO(materialEditor, props, "_SnowThickness", "积雪厚度倍率");
-                DrawO(materialEditor, props, "_SlopeCutoff", "坡度截止阈值");
-                DrawO(materialEditor, props, "_SlopeFalloff", "坡度过渡柔度");
-                DrawO(materialEditor, props, "_WindBuildupMul", "迎风面积雪权重");
-                DrawO(materialEditor, props, "_TransitionSharpness", "雪边锐利度");
-                DrawO(materialEditor, props, "_BreakupIntensity", "噪点破型强度");
-                DrawO(materialEditor, props, "_CreviceFill", "边缘偏置填充");
-                DrawO(materialEditor, props, "_HeightOffset", "积雪高度偏置");
+                DrawO(materialEditor, props, "_SnowScale", "平铺缩放");
+                DrawO(materialEditor, props, "_SnowCoverage", "积雪覆盖");
+                DrawO(materialEditor, props, "_SnowThickness", "积雪厚度");
+                DrawO(materialEditor, props, "_SlopeCutoff", "坡度阈值");
+                DrawO(materialEditor, props, "_SlopeFalloff", "坡度过渡");
+                DrawO(materialEditor, props, "_WindBuildupMul", "迎风挂雪");
+                DrawO(materialEditor, props, "_TransitionSharpness", "边缘锐度");
+                DrawO(materialEditor, props, "_BreakupIntensity", "噪点破型");
+                DrawO(materialEditor, props, "_CreviceFill", "缝隙填充");
+                DrawO(materialEditor, props, "_HeightOffset", "高度偏置");
                 EditorGUILayout.EndVertical();
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("OvOptics", "雪面质感、星闪与脚印", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("OvOptics", "雪面质感与脚印", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawO(materialEditor, props, "_SnowColor", "新雪表层色");
-                DrawO(materialEditor, props, "_SnowShadowTint", "暗部与次表面冰蓝色");
-                DrawO(materialEditor, props, "_SnowSmoothness", "雪面光滑度");
-                DrawO(materialEditor, props, "_SnowNormalScale", "宏观风吹雪法线起伏");
-                DrawO(materialEditor, props, "_PowderNormalScale", "近景细粉雪微颗粒法线");
-                DrawO(materialEditor, props, "_SubsurfaceStrength", "冰蓝背光散射强度");
-                DrawO(materialEditor, props, "_SnowVelvet", "多孔雪绒逆向柔亮");
-                DrawO(materialEditor, props, "_ContactEdgeDarken", "雪边接触压暗");
+                DrawO(materialEditor, props, "_SnowColor", "雪面颜色");
+                DrawO(materialEditor, props, "_SnowShadowTint", "暗部冷色调");
+                DrawO(materialEditor, props, "_SnowSmoothness", "光滑度");
+                DrawO(materialEditor, props, "_SnowNormalScale", "大法线起伏");
+                DrawO(materialEditor, props, "_PowderNormalScale", "细颗粒法线");
+                DrawO(materialEditor, props, "_SubsurfaceStrength", "背光散射");
+                DrawO(materialEditor, props, "_SnowVelvet", "绒感柔亮");
+                DrawO(materialEditor, props, "_ContactEdgeDarken", "边缘压暗");
                 VRCSnowEditorUI.DrawDivider();
-                DrawO(materialEditor, props, "_GlimmerIntensity", "Chermain 物理微晶星闪强度");
-                DrawO(materialEditor, props, "_GlimmerDensity", "晶粒密度");
-                DrawO(materialEditor, props, "_GlimmerThreshold", "星闪触发阈值");
-                DrawO(materialEditor, props, "_FootprintStrength", "角色踩雪脚印显影强度");
+                DrawO(materialEditor, props, "_GlimmerIntensity", "星闪强度");
+                DrawO(materialEditor, props, "_GlimmerDensity", "星闪密度");
+                DrawO(materialEditor, props, "_GlimmerThreshold", "星闪阈值");
+                DrawO(materialEditor, props, "_FootprintStrength", "脚印强度");
                 EditorGUILayout.EndVertical();
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("OvMaps", "雪效贴图与离线预览", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("OvMaps", "雪效贴图与设置", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                DrawTexO(materialEditor, props, "_SnowMaskTex", "积雪遮罩打包图 (RGBA)");
-                DrawTexO(materialEditor, props, "_SnowNormalTex", "宏观雪坡法线");
-                DrawTexO(materialEditor, props, "_SnowPowderNormalTex", "近景糖粉微颗粒法线");
-                DrawTexO(materialEditor, props, "_SnowGlintDictTex", "Chermain 2020 星闪字典");
+                DrawTexO(materialEditor, props, "_SnowMaskTex", "积雪遮罩图 (RGBA)");
+                DrawTexO(materialEditor, props, "_SnowNormalTex", "雪坡法线");
+                DrawTexO(materialEditor, props, "_SnowPowderNormalTex", "细粉法线");
+                DrawTexO(materialEditor, props, "_SnowGlintDictTex", "星闪字典贴图");
                 VRCSnowEditorUI.DrawDivider();
-                DrawO(materialEditor, props, "_FallbackSnow", "无主控时预览积雪量");
+                DrawO(materialEditor, props, "_FallbackSnow", "无主控预览积雪量");
                 materialEditor.EnableInstancingField();
                 materialEditor.RenderQueueField();
                 EditorGUILayout.EndVertical();
@@ -362,7 +407,10 @@ namespace VRCSnow.Editor
 
             if (EditorGUI.EndChangeCheck())
             {
-                EditorUtility.SetDirty(mat);
+                for (int i = 0; i < materialEditor.targets.Length; i++)
+                {
+                    if (materialEditor.targets[i] != null) EditorUtility.SetDirty(materialEditor.targets[i]);
+                }
             }
         }
 

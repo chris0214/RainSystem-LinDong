@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.1 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.2.2 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 
@@ -40,11 +40,11 @@
 | `VRCSnow/Terrain/LitSnowTerrain` | `VRCSnow_TerrainSnowSurface.shader` | 4-splat Unity Terrain snow sharing `_Splat0` & `_SnowMaskTex` samplers (**6 / 16 explicit D3D11 samplers** — safe under Lightmap + Shadowmask + Realtime GI), `addshadow` & 1m deep snow lofting |
 | `VRCSnow/Foliage/LitSnowFoliage` | `VRCSnow_SnowFoliage.shader` | Double-sided cutout foliage with snow-weight branch droop, smooth wind sway, top snow cap & `UNITY_PASS_META` guard |
 | `VRCSnow/Surface/GroundIcePuddle` | `VRCSnow_GroundIce.shader` | 4-layer Snell-refracted black-ice stress cracks, suspended bubbles, snow-rim transition & campfire melt |
-| `VRCSnow/Props/FrostedWindow` | `VRCSnow_FrostedWindow.shader` | 2048px HD crack-free frozen window ice, 2-layer Snell ice-slab parallax, deterministic 13-tap bokeh, axis-separated wood-frame guard, single-pass zero-flicker |
-| `VRCSnow/Props/RefractiveIcicle` | `VRCSnow_Icicle.shader` | Single-pass zero-flicker refractive VDB icicle curtains with per-vertex `TEXCOORD1` eave-root melt scaling, `DisableBatching` & `clip(alpha - 0.004)` |
+| `VRCSnow/Props/FrostedWindow` | `VRCSnow_FrostedWindow.shader` | Neutral clear glass + uneven creeping crystalline ice refraction & soft frost scatter (`[ToggleUI] _UsePaneUVEdge`, 64m pre-wrapped `relWorld` precision safe at ±50km & curved panes, isotropic stereo grab texel aspect, 4-point `VERTEXLIGHT_ON` & `LIGHTPROBE_SH` guarded, zero night self-glow) |
+| `VRCSnow/Props/RefractiveIcicle` | `VRCSnow_Icicle.shader` | Crystal-clear refractive VDB icicle curtains (`Blend Off + ZWrite On` zero depth-hole melt transition, pre-blend fog, soft top snow collar, roof-shadowed specular balance, per-vertex `TEXCOORD1` eave-root melt scaling with `w = 2.0` sentinel immune to D3D11/DX12 2D Lightmap UV2 expansion) |
 | `VRCSnow/Internal/FootprintAccumulate` | `VRCSnow_FootprintAccumulate.shader` | Double-buffered `VRCGraphics.Blit` footprint heightfield accumulator with `_MainTex_TexelSize` diffusion & quantized snowfall refill |
-| `VRCSnow/Utility/NoSnowBlocker` | `VRCSnow_NoSnowBlocker.shader` | Invisible dry/wet separation anti-snow air-wall (writes only to overhead depth camera, 0 shadows, Game/VRChat invisible, SceneView cyan preview with `Offset -1, -1` for 1:1 glass roof sealing) |
-| `Hidden/VRCSnow/OccDepthOnly` | `VRCSnow_OccDepthOnly.shader` | Edit-mode pure-depth replacement pass (`Opaque` / `TransparentCutout` / `TreeOpaque` / `TreeTransparentCutout`, `ColorMask 0`, `ZWrite On`, zero `GrabPass`) used by `VRCSnowSceneViewPreview.RenderWithShader` to guarantee DX11 & DX12 crash-free overhead occlusion capture |
+| `VRCSnow/Utility/NoSnowBlocker` | `VRCSnow_NoSnowBlocker.shader` | Invisible dry/wet separation anti-snow air-wall (`RenderType=VRCSnowBlocker`, writes only to overhead depth camera, 0 shadows, Game/VRChat invisible, SceneView cyan preview with `Offset -1, -1` for 1:1 glass roof sealing) |
+| `Hidden/VRCSnow/OccDepthOnly` | `VRCSnow_OccDepthOnly.shader` | Edit-mode pure-depth replacement pass (`VRCSnowBlocker`, `Opaque`, `TreeOpaque`, `TransparentCutout`, `TreeTransparentCutout`, `OpaqueDoubleSided`; `ColorMask 0`, `ZWrite On`, zero `GrabPass`, zero-default uniform guards, `Cull Back` on `Opaque` for Edit/Play WYSIWYG parity, `Cull Off` on `VRCSnowBlocker`/`Cutout`/`OpaqueDoubleSided`) |
 
 ---
 

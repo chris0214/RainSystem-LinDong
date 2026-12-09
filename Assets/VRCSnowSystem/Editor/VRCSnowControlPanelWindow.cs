@@ -12,15 +12,20 @@ namespace VRCSnow.Editor
     /// </summary>
     public class VRCSnowControlPanelWindow : EditorWindow
     {
-        private static readonly string[] TabTitles = { "天气与画面", "快速接入", "屋檐冰凌拉线", "体检与导出" };
-        private static readonly string[] QualityLabels = { "极致 (Ultra)", "均衡 (Balanced)", "VR 轻量 (Lite)" };
-        private static readonly string[] CloudSkyLabels = { "独立运行", "驱动 CloudSky", "跟随 CloudSky" };
+        private static readonly string[] TabTitles = { "天气与画面", "快速接入", "屋檐冰凌", "体检与导出" };
+        private static readonly string[] QualityLabels = { "高", "中", "轻" };
+        private static readonly string[] CloudSkyLabels = { "独立", "驱动 CloudSky", "跟随 CloudSky" };
 
         private int _activeTab;
         private Vector2 _scroll;
         private readonly VRCSnowQuickSetupDrawer _quickSetup = new VRCSnowQuickSetupDrawer();
         private readonly VRCSnowValidatorDrawer _validator = new VRCSnowValidatorDrawer();
-        private readonly VRCSnowEaveIcicleDrawer _eaveIcicleDrawer = new VRCSnowEaveIcicleDrawer();
+        [SerializeField] private VRCSnowEaveIcicleDrawer _eaveIcicleDrawer = new VRCSnowEaveIcicleDrawer();
+
+        // Throttled caches for Tab 1 bottom sections (updated only in EventType.Layout)
+        private double _nextTab1ScanTime;
+        private VRCSnowRoofSnowShed[] _cachedSceneSheds = new VRCSnowRoofSnowShed[0];
+        private List<Material> _cachedSnowMats = new List<Material>();
 
         [MenuItem("Tools/VRCSnow/控制面板", false, 10)]
         public static void OpenWindow()
@@ -28,27 +33,44 @@ namespace VRCSnow.Editor
             OpenTab(0);
         }
 
-        public static void OpenTab(int tabIndex)
+        public static void OpenTab(int tabIndex, bool forceValidatorScan = false)
         {
             VRCSnowControlPanelWindow w = GetWindow<VRCSnowControlPanelWindow>("VRCSnow 控制面板");
             w.minSize = new Vector2(460f, 560f);
             w._activeTab = Mathf.Clamp(tabIndex, 0, TabTitles.Length - 1);
+            if (forceValidatorScan && w._activeTab == 3)
+            {
+                w._validator.RunScan();
+            }
             w.Show();
         }
 
         private void OnEnable()
         {
+            if (_eaveIcicleDrawer == null) _eaveIcicleDrawer = new VRCSnowEaveIcicleDrawer();
             SceneView.duringSceneGui += HandleSceneGUI;
+            Undo.undoRedoPerformed += HandleUndoOrHierarchy;
+            EditorApplication.hierarchyChanged += HandleUndoOrHierarchy;
         }
 
         private void OnDisable()
         {
             SceneView.duringSceneGui -= HandleSceneGUI;
+            Undo.undoRedoPerformed -= HandleUndoOrHierarchy;
+            EditorApplication.hierarchyChanged -= HandleUndoOrHierarchy;
             _eaveIcicleDrawer.CancelPickMode();
+        }
+
+        private void HandleUndoOrHierarchy()
+        {
+            _nextTab1ScanTime = 0d;
+            _quickSetup.InvalidateCaches();
+            Repaint();
         }
 
         private void OnSelectionChange()
         {
+            _quickSetup.InvalidateCaches();
             Repaint();
         }
 
@@ -68,24 +90,61 @@ namespace VRCSnow.Editor
             {
                 if (_activeTab == 2) _eaveIcicleDrawer.CancelPickMode();
                 _activeTab = nextTab;
+                if (_activeTab == 3) _validator.RunScan();
                 SceneView.RepaintAll();
+                GUIUtility.ExitGUI();
             }
 
             VRCSnowWeatherController headerCtrl = VRCSnowSceneViewPreview.GetCachedController();
-            if (headerCtrl != null && !VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(headerCtrl, out string occErr))
+            if (headerCtrl == null && (_activeTab == 1 || _activeTab == 2))
             {
                 EditorGUILayout.Space(3f);
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField(occErr, VRCSnowEditorUI.GetStatusStyle(VRCSnowEditorUI.StatusKind.Error));
-                if (GUILayout.Button("一键修复", EditorStyles.miniButton, GUILayout.Width(68f), GUILayout.Height(20f)))
+                EditorGUILayout.LabelField("场景缺少雪天主控，天气与屋顶防雪未启用。", VRCSnowEditorUI.GetWrappedStatusStyle(VRCSnowEditorUI.StatusKind.Warning));
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(headerCtrl);
-                    if (_activeTab == 3) _validator.RunScan();
-                    Repaint();
+                    if (GUILayout.Button("放入主控", EditorStyles.miniButton, GUILayout.Width(68f), GUILayout.Height(20f)))
+                    {
+                        InstantiateWeatherRigIntoScene();
+                        Repaint();
+                        GUIUtility.ExitGUI();
+                    }
                 }
                 EditorGUILayout.EndHorizontal();
                 EditorGUILayout.EndVertical();
+            }
+            else if (headerCtrl != null && !VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(headerCtrl, out string occErr, out bool occIsHardError))
+            {
+                // Avoid duplicating the "roof occlusion off" warning banner on Tab 1 where Section 3 already displays it
+                bool showBanner = occIsHardError || _activeTab != 1;
+                if (showBanner)
+                {
+                    EditorGUILayout.Space(3f);
+                    EditorGUILayout.BeginVertical(EditorStyles.helpBox);
+                    EditorGUILayout.BeginHorizontal();
+                    VRCSnowEditorUI.StatusKind sk = occIsHardError ? VRCSnowEditorUI.StatusKind.Error : VRCSnowEditorUI.StatusKind.Warning;
+                    EditorGUILayout.LabelField(occErr, VRCSnowEditorUI.GetWrappedStatusStyle(sk));
+                    using (new EditorGUI.DisabledScope(occIsHardError && Application.isPlaying))
+                    {
+                        if (GUILayout.Button(occIsHardError ? "修复" : "开启", EditorStyles.miniButton, GUILayout.Width(54f), GUILayout.Height(20f)))
+                        {
+                            if (occIsHardError)
+                            {
+                                VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(headerCtrl);
+                            }
+                            else
+                            {
+                                VRCSnowEditorPresets.ApplyControllerMutation(headerCtrl, "Enable VRCSnow Overhead Occlusion", c => c.useOverheadOcclusion = true);
+                            }
+                            if (_activeTab == 3) _validator.RunScan();
+                            Repaint();
+                            GUIUtility.ExitGUI();
+                        }
+                    }
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.EndVertical();
+                }
             }
             EditorGUILayout.Space(4f);
 
@@ -97,173 +156,254 @@ namespace VRCSnow.Editor
             EditorGUILayout.EndScrollView();
         }
 
+        private static void InstantiateWeatherRigIntoScene()
+        {
+            GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RigPrefabPath);
+            if (pf == null)
+            {
+                VRCSnowAssetBuilder.BuildAllCoreAssets(false);
+                pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RigPrefabPath);
+            }
+            if (pf != null)
+            {
+                GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
+                inst.transform.position = Vector3.zero;
+                Undo.RegisterCreatedObjectUndo(inst, "Add VRCSnowWeatherRig");
+                Selection.activeGameObject = inst;
+                VRCSnowSceneViewPreview.MarkDirty();
+                SceneView.RepaintAll();
+            }
+        }
+
         private void DrawWeatherTab()
         {
             VRCSnowWeatherController ctrl = VRCSnowSceneViewPreview.GetCachedController();
             if (ctrl == null)
             {
-                EditorGUILayout.HelpBox("当前场景中尚未找到 VRCSnowWeatherRig。请先切到「体检与导出」一键生成并拖入主控。", MessageType.Warning);
-                if (GUILayout.Button("一键生成资产并拖入场景主控", GUILayout.Height(26f)))
+                EditorGUILayout.HelpBox("当前场景缺少雪天主控，请先放入。", MessageType.Warning);
+                using (new EditorGUI.DisabledScope(Application.isPlaying))
                 {
-                    VRCSnowAssetBuilder.BuildAllCoreAssets(false);
-                    GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RigPrefabPath);
-                    if (pf != null)
+                    if (GUILayout.Button("放入主控", GUILayout.Height(26f)))
                     {
-                        GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
-                        inst.transform.position = Vector3.zero;
-                        Undo.RegisterCreatedObjectUndo(inst, "Add VRCSnowWeatherRig");
-                        Selection.activeGameObject = inst;
+                        InstantiateWeatherRigIntoScene();
+                        GUIUtility.ExitGUI();
                     }
-                }
-                if (GUILayout.Button("一键打开灰盒测试场景（首次自动搭建）", GUILayout.Height(26f)))
-                {
-                    VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
+                    if (GUILayout.Button("打开测试场景", GUILayout.Height(26f)))
+                    {
+                        VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
+                        GUIUtility.ExitGUI();
+                    }
                 }
                 return;
             }
 
-            // 1. Quick Preset Strip (EasySnow 5 Presets + Clear + Post-Storm Sunny)
+            if (Application.isPlaying)
+            {
+                UdonSharpEditorUtility.CopyUdonToProxy(ctrl);
+            }
+
+            // 1. Quick Preset Strip
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField("快捷天气预设（编辑态与运行态实时生效）", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("天气预设", EditorStyles.boldLabel);
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("晴朗融雪")) VRCSnowEditorPresets.ApplyClearPresetMenu();
-            if (GUILayout.Button("雪后放晴")) VRCSnowEditorPresets.ApplyClearSnowyPresetMenu();
-            if (GUILayout.Button("微雪")) VRCSnowEditorPresets.ApplyLightPresetMenu();
-            if (GUILayout.Button("阵雪")) VRCSnowEditorPresets.ApplyFlurriesPresetMenu();
+            if (GUILayout.Button("晴朗")) { VRCSnowEditorPresets.ApplyClearPresetMenu(); GUIUtility.ExitGUI(); }
+            if (GUILayout.Button("雪后放晴")) { VRCSnowEditorPresets.ApplyClearSnowyPresetMenu(); GUIUtility.ExitGUI(); }
+            if (GUILayout.Button("微雪")) { VRCSnowEditorPresets.ApplyLightPresetMenu(); GUIUtility.ExitGUI(); }
+            if (GUILayout.Button("阵雪")) { VRCSnowEditorPresets.ApplyFlurriesPresetMenu(); GUIUtility.ExitGUI(); }
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("大雪")) VRCSnowEditorPresets.ApplyHeavyPresetMenu();
-            if (GUILayout.Button("暴风雪")) VRCSnowEditorPresets.ApplyBlizzardPresetMenu();
-            if (GUILayout.Button("雪雾")) VRCSnowEditorPresets.ApplyFoggyPresetMenu();
+            if (GUILayout.Button("大雪")) { VRCSnowEditorPresets.ApplyHeavyPresetMenu(); GUIUtility.ExitGUI(); }
+            if (GUILayout.Button("暴风雪")) { VRCSnowEditorPresets.ApplyBlizzardPresetMenu(); GUIUtility.ExitGUI(); }
+            if (GUILayout.Button("雪雾")) { VRCSnowEditorPresets.ApplyFoggyPresetMenu(); GUIUtility.ExitGUI(); }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(4f);
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label("本地画质:", GUILayout.Width(58f));
+            GUILayout.Label("画质:", GUILayout.Width(40f));
             int newQ = GUILayout.Toolbar(ctrl.qualityTier, QualityLabels);
             if (newQ != ctrl.qualityTier)
             {
                 VRCSnowEditorPresets.ApplyControllerMutation(ctrl, "VRCSnow Quality Tier", c => c.qualityTier = newQ);
+                GUIUtility.ExitGUI();
             }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
-            bool nextLive = EditorGUILayout.ToggleLeft("Scene 视图实时预览", VRCSnowSceneViewPreview.LivePreviewEnabled, GUILayout.Width(140f));
+            bool nextLive = EditorGUILayout.ToggleLeft("Scene 实时预览", VRCSnowSceneViewPreview.LivePreviewEnabled, GUILayout.Width(116f));
             if (nextLive != VRCSnowSceneViewPreview.LivePreviewEnabled) VRCSnowSceneViewPreview.LivePreviewEnabled = nextLive;
-            bool nextHud = EditorGUILayout.ToggleLeft("左下角快捷条", VRCSnowSceneViewPreview.QuickHudVisible, GUILayout.Width(100f));
+            bool nextHud = EditorGUILayout.ToggleLeft("视口快捷条", VRCSnowSceneViewPreview.QuickHudVisible, GUILayout.Width(90f));
             if (nextHud != VRCSnowSceneViewPreview.QuickHudVisible) VRCSnowSceneViewPreview.QuickHudVisible = nextHud;
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("打开测试场景", EditorStyles.miniButton, GUILayout.Width(88f)))
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
+                if (GUILayout.Button("测试场景", EditorStyles.miniButton, GUILayout.Width(68f)))
+                {
+                    VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
+                    GUIUtility.ExitGUI();
+                }
             }
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.EndVertical();
 
-            // 2. Core Snowfall & Wind Controls
-            EditorGUI.BeginChangeCheck();
-            if (!Application.isPlaying)
-            {
-                Undo.RecordObject(ctrl, "Edit VRCSnow Weather");
-            }
+            // 2. Core Snowfall & Wind Controls (record Undo ONLY when a field actually changes!)
+            float snowInt = ctrl.targetSnowIntensity;
+            float densMul = ctrl.snowDensityMultiplier;
+            float driftInt = ctrl.targetDriftIntensity;
+            Vector3 windVel = ctrl.targetWindVelocity;
+            float turb = ctrl.targetTurbulence;
+            bool autoAcc = ctrl.autoAccumulateFromSnowfall;
+            float manualAcc = ctrl.manualSnowAccumulation;
+            float windBuild = ctrl.windBuildupWeight;
+            float cov = ctrl.globalSnowCoverage;
+            float thick = ctrl.globalSnowThickness;
+            float deepM = ctrl.deepSnowDepthMeters;
+            int walkMode = ctrl.deepSnowWalkMode;
+            float glim = ctrl.globalGlimmerIntensity;
+            float breakup = ctrl.globalBreakupContrast;
+            bool enFp = ctrl.enableFootprints;
+            float fpSpan = ctrl.footprintSpanMeters;
+            float fpRad = ctrl.footprintRadiusMeters;
+            float fpRefill = ctrl.footprintRefillRate;
+            Color skyTint = ctrl.targetSkyAmbientTint;
+            float sssBoost = ctrl.targetSubsurfaceBoost;
+            bool useOcc = ctrl.useOverheadOcclusion;
+            float occOrtho = ctrl.occlusionOrthoSize;
+            bool lockWorld = ctrl.lockOcclusionToWorldCenter;
+            Vector3 lockCenter = ctrl.worldOcclusionCenter;
+            int csMode = ctrl.cloudSkySyncMode;
+            bool csSnowCh = ctrl.driveCloudSkySnowChannel;
+            bool netSync = ctrl.syncWeatherOverNetwork;
 
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelWeather", "基础降雪、积雪与风场（支持右侧手输超大值）", true))
+            bool layoutMutated = false;
+            EditorGUI.BeginChangeCheck();
+
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelWeather", "降雪与积雪", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                ctrl.targetSnowIntensity = EditorGUILayout.Slider("空中降雪强度", ctrl.targetSnowIntensity, 0f, 1f);
-                ctrl.snowDensityMultiplier = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("降雪密度倍率 (0.2~6.0 暴风雪)", "拖滑块处于日常 0.2~6.0x；右侧数字框可手输至 12.0x 极端暴风雪。"),
-                    ctrl.snowDensityMultiplier, 0.2f, 6.0f, 0.1f, 12.0f);
-                ctrl.targetDriftIntensity = EditorGUILayout.Slider("贴地吹雪强度", ctrl.targetDriftIntensity, 0f, 1f);
-                ctrl.targetWindVelocity = EditorGUILayout.Vector3Field("风向与风速 (m/s)", ctrl.targetWindVelocity);
-                ctrl.targetTurbulence = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("湍流紊乱度", "滑块 0~2；右侧可手输至 6.0。"),
-                    ctrl.targetTurbulence, 0f, 2f, 0f, 6.0f);
+                snowInt = EditorGUILayout.Slider("降雪强度", snowInt, 0f, 1f);
+                densMul = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("雪量倍率", "日常滑块 0.2~6.0，右侧可手输至 12.0。"),
+                    densMul, 0.2f, 6.0f, 0.1f, 12.0f);
+                driftInt = EditorGUILayout.Slider("贴地吹雪", driftInt, 0f, 1f);
+                windVel = EditorGUILayout.Vector3Field("风向风速 (m/s)", windVel);
+                turb = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("风场扰动", "右侧可手输至 6.0。"),
+                    turb, 0f, 2f, 0f, 6.0f);
                 VRCSnowEditorUI.DrawDivider();
-                ctrl.autoAccumulateFromSnowfall = EditorGUILayout.Toggle("随降雪自动积雪/融雪", ctrl.autoAccumulateFromSnowfall);
-                if (!ctrl.autoAccumulateFromSnowfall)
+                bool showManual = !autoAcc;
+                bool nextAutoAcc = EditorGUILayout.Toggle("随降雪自动积雪", autoAcc);
+                if (nextAutoAcc != autoAcc) { autoAcc = nextAutoAcc; layoutMutated = true; }
+                if (showManual)
                 {
-                    ctrl.manualSnowAccumulation = EditorGUILayout.Slider("手动锁定积雪量", ctrl.manualSnowAccumulation, 0f, 1f);
+                    manualAcc = EditorGUILayout.Slider("手动积雪量", manualAcc, 0f, 1f);
                 }
-                ctrl.windBuildupWeight = EditorGUILayout.Slider("迎风面积雪权重", ctrl.windBuildupWeight, 0f, 1f);
-                ctrl.globalSnowCoverage = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("全局积雪覆盖率 (斑驳 ↔ 铺满)", "滑块 0~2；右侧可手输至 4.0。"),
-                    ctrl.globalSnowCoverage, 0f, 2f, 0f, 4.0f);
-                ctrl.globalSnowThickness = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("全局积雪厚度 (薄霜 ↔ 厚雪)", "滑块 0~2；右侧可手输至 4.0。"),
-                    ctrl.globalSnowThickness, 0f, 2f, 0f, 4.0f);
-                ctrl.deepSnowDepthMeters = EditorGUILayout.Slider("特厚物理深雪 (0 ~ 1.0 米)", ctrl.deepSnowDepthMeters, 0f, 1.0f);
+                windBuild = EditorGUILayout.Slider("迎风挂雪", windBuild, 0f, 1f);
+                cov = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("积雪覆盖", "右侧可手输至 4.0。"),
+                    cov, 0f, 2f, 0f, 4.0f);
+                thick = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("积雪厚度", "右侧可手输至 4.0。"),
+                    thick, 0f, 2f, 0f, 4.0f);
+                deepM = EditorGUILayout.Slider("深雪厚度 (m)", deepM, 0f, 1.0f);
                 EditorGUILayout.BeginHorizontal();
-                GUILayout.Label("深雪行走模式", GUILayout.Width(82f));
-                ctrl.deepSnowWalkMode = GUILayout.Toolbar(ctrl.deepSnowWalkMode, new[] { "趟雪埋腿开深沟", "踩在厚雪顶上" });
+                GUILayout.Label("行走方式", GUILayout.Width(64f));
+                walkMode = GUILayout.Toolbar(walkMode, new[] { "趟雪", "踩雪顶" });
                 EditorGUILayout.EndHorizontal();
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("薄霜轻覆", EditorStyles.miniButtonLeft))
+                if (GUILayout.Button("薄霜", EditorStyles.miniButtonLeft))
                 {
-                    if (ctrl.autoAccumulateFromSnowfall && ctrl.targetSnowIntensity < 0.05f) { ctrl.autoAccumulateFromSnowfall = false; ctrl.manualSnowAccumulation = 0.72f; }
-                    ctrl.globalSnowCoverage = 0.70f;
-                    ctrl.globalSnowThickness = 0.40f;
-                    ctrl.deepSnowDepthMeters = 0.0f;
+                    if (autoAcc && snowInt < 0.05f) { autoAcc = false; manualAcc = 0.72f; layoutMutated = true; }
+                    cov = 0.70f; thick = 0.40f; deepM = 0.0f; GUI.changed = true;
                 }
-                if (GUILayout.Button("斑驳石板", EditorStyles.miniButtonMid))
+                if (GUILayout.Button("斑驳", EditorStyles.miniButtonMid))
                 {
-                    if (ctrl.autoAccumulateFromSnowfall && ctrl.targetSnowIntensity < 0.05f) { ctrl.autoAccumulateFromSnowfall = false; ctrl.manualSnowAccumulation = 0.85f; }
-                    ctrl.globalSnowCoverage = 1.00f;
-                    ctrl.globalSnowThickness = 0.80f;
-                    ctrl.deepSnowDepthMeters = 0.0f;
+                    if (autoAcc && snowInt < 0.05f) { autoAcc = false; manualAcc = 0.85f; layoutMutated = true; }
+                    cov = 1.00f; thick = 0.80f; deepM = 0.0f; GUI.changed = true;
                 }
-                if (GUILayout.Button("100% 铺满", EditorStyles.miniButtonMid))
+                if (GUILayout.Button("铺满", EditorStyles.miniButtonMid))
                 {
-                    if (ctrl.autoAccumulateFromSnowfall && ctrl.targetSnowIntensity < 0.05f) { ctrl.autoAccumulateFromSnowfall = false; ctrl.manualSnowAccumulation = 0.92f; }
-                    ctrl.globalSnowCoverage = 1.80f;
-                    ctrl.globalSnowThickness = 1.55f;
-                    ctrl.deepSnowDepthMeters = 0.0f;
+                    if (autoAcc && snowInt < 0.05f) { autoAcc = false; manualAcc = 0.92f; layoutMutated = true; }
+                    cov = 1.80f; thick = 1.55f; deepM = 0.0f; GUI.changed = true;
                 }
-                if (GUILayout.Button("1 米特厚深雪", EditorStyles.miniButtonRight))
+                if (GUILayout.Button("深雪", EditorStyles.miniButtonRight))
                 {
-                    if (ctrl.autoAccumulateFromSnowfall && ctrl.targetSnowIntensity < 0.05f) { ctrl.autoAccumulateFromSnowfall = false; ctrl.manualSnowAccumulation = 0.96f; }
-                    ctrl.globalSnowCoverage = 1.88f;
-                    ctrl.globalSnowThickness = 1.85f;
-                    ctrl.deepSnowDepthMeters = 1.0f;
+                    if (autoAcc && snowInt < 0.05f) { autoAcc = false; manualAcc = 0.96f; layoutMutated = true; }
+                    cov = 1.88f; thick = 1.85f; deepM = 1.0f; GUI.changed = true;
                 }
                 EditorGUILayout.EndHorizontal();
-                ctrl.globalGlimmerIntensity = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("全局微晶星闪", "滑块 0~2；右侧可手输至 6.0。"),
-                    ctrl.globalGlimmerIntensity, 0f, 2f, 0f, 6.0f);
-                ctrl.globalBreakupContrast = EditorGUILayout.Slider("全局雪边破型", ctrl.globalBreakupContrast, 0f, 1f);
+                glim = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("雪面星闪", "右侧可手输至 6.0。"),
+                    glim, 0f, 2f, 0f, 6.0f);
+                breakup = EditorGUILayout.Slider("边缘破型", breakup, 0f, 1f);
                 VRCSnowEditorUI.DrawDivider();
-                ctrl.enableFootprints = EditorGUILayout.Toggle("启用角色实时踩雪脚印", ctrl.enableFootprints);
-                if (ctrl.enableFootprints)
+                bool showFp = enFp;
+                bool nextEnFp = EditorGUILayout.Toggle("踩雪脚印", enFp);
+                if (nextEnFp != enFp) { enFp = nextEnFp; layoutMutated = true; }
+                if (showFp)
                 {
-                    ctrl.footprintSpanMeters = EditorGUILayout.Slider("脚印高精度覆盖范围 (m)", ctrl.footprintSpanMeters, 8f, 32f);
-                    ctrl.footprintRadiusMeters = EditorGUILayout.Slider("单只鞋印半宽 (m)", ctrl.footprintRadiusMeters, 0.06f, 0.22f);
-                    ctrl.footprintRefillRate = EditorGUILayout.Slider("落雪缓慢回填速率", ctrl.footprintRefillRate, 0.001f, 0.08f);
+                    fpSpan = EditorGUILayout.Slider("脚印范围 (m)", fpSpan, 8f, 32f);
+                    fpRad = EditorGUILayout.Slider("脚印半径 (m)", fpRad, 0.06f, 0.22f);
+                    fpRefill = EditorGUILayout.Slider("回填速度", fpRefill, 0.001f, 0.08f);
                 }
                 EditorGUILayout.EndVertical();
             }
 
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelSky", "色调、防漏雪与 CloudSky 联动", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelSky", "色调、屋顶防雪与联动", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                ctrl.targetSkyAmbientTint = EditorGUILayout.ColorField("环境冷暖色调", ctrl.targetSkyAmbientTint);
-                ctrl.targetSubsurfaceBoost = VRCSnowEditorUI.DrawSoftSlider(
-                    new GUIContent("冰蓝背光增益", "滑块 0~3；右侧可手输至 6.0。"),
-                    ctrl.targetSubsurfaceBoost, 0f, 3f, 0f, 6.0f);
-                ctrl.useOverheadOcclusion = EditorGUILayout.Toggle("启用屋顶实时防漏雪", ctrl.useOverheadOcclusion);
-                ctrl.occlusionOrthoSize = EditorGUILayout.Slider("防漏雪覆盖半径 (m)", ctrl.occlusionOrthoSize, 8f, 96f);
-                ctrl.lockOcclusionToWorldCenter = EditorGUILayout.Toggle("锁定世界中心（远距不漏雪）", ctrl.lockOcclusionToWorldCenter);
-                if (ctrl.lockOcclusionToWorldCenter)
+                skyTint = EditorGUILayout.ColorField("环境色调", skyTint);
+                sssBoost = VRCSnowEditorUI.DrawSoftSlider(
+                    new GUIContent("背光增益", "右侧可手输至 6.0。"),
+                    sssBoost, 0f, 3f, 0f, 6.0f);
+                useOcc = EditorGUILayout.Toggle("屋顶防漏雪", useOcc);
+                occOrtho = EditorGUILayout.Slider("防雪半径 (m)", occOrtho, 8f, 96f);
+                bool showLock = lockWorld;
+                bool nextLockWorld = EditorGUILayout.Toggle("锁定世界中心", lockWorld);
+                if (nextLockWorld != lockWorld) { lockWorld = nextLockWorld; layoutMutated = true; }
+                if (showLock)
                 {
-                    ctrl.worldOcclusionCenter = EditorGUILayout.Vector3Field("防雪锁定世界中心", ctrl.worldOcclusionCenter);
+                    lockCenter = EditorGUILayout.Vector3Field("中心坐标", lockCenter);
                 }
-                ctrl.cloudSkySyncMode = EditorGUILayout.Popup("CloudSky 联动模式", ctrl.cloudSkySyncMode, CloudSkyLabels);
-                ctrl.driveCloudSkySnowChannel = EditorGUILayout.Toggle("写入 _WeatherPrecip.y", ctrl.driveCloudSkySnowChannel);
-                ctrl.syncWeatherOverNetwork = EditorGUILayout.Toggle("全房间多人按需同步", ctrl.syncWeatherOverNetwork);
+                csMode = EditorGUILayout.Popup("CloudSky 联动", csMode, CloudSkyLabels);
+                csSnowCh = EditorGUILayout.Toggle("写入 _WeatherPrecip.y", csSnowCh);
+                netSync = EditorGUILayout.Toggle("多人同步", netSync);
                 EditorGUILayout.EndVertical();
             }
 
             if (EditorGUI.EndChangeCheck())
             {
+                if (!Application.isPlaying)
+                {
+                    Undo.RecordObject(ctrl, "Edit VRCSnow Weather");
+                }
+                ctrl.targetSnowIntensity = snowInt;
+                ctrl.snowDensityMultiplier = densMul;
+                ctrl.targetDriftIntensity = driftInt;
+                ctrl.targetWindVelocity = windVel;
+                ctrl.targetTurbulence = turb;
+                ctrl.autoAccumulateFromSnowfall = autoAcc;
+                ctrl.manualSnowAccumulation = manualAcc;
+                ctrl.windBuildupWeight = windBuild;
+                ctrl.globalSnowCoverage = cov;
+                ctrl.globalSnowThickness = thick;
+                ctrl.deepSnowDepthMeters = deepM;
+                ctrl.deepSnowWalkMode = walkMode;
+                ctrl.globalGlimmerIntensity = glim;
+                ctrl.globalBreakupContrast = breakup;
+                ctrl.enableFootprints = enFp;
+                ctrl.footprintSpanMeters = fpSpan;
+                ctrl.footprintRadiusMeters = fpRad;
+                ctrl.footprintRefillRate = fpRefill;
+                ctrl.targetSkyAmbientTint = skyTint;
+                ctrl.targetSubsurfaceBoost = sssBoost;
+                ctrl.useOverheadOcclusion = useOcc;
+                ctrl.occlusionOrthoSize = occOrtho;
+                ctrl.lockOcclusionToWorldCenter = lockWorld;
+                ctrl.worldOcclusionCenter = lockCenter;
+                ctrl.cloudSkySyncMode = csMode;
+                ctrl.driveCloudSkySnowChannel = csSnowCh;
+                ctrl.syncWeatherOverNetwork = netSync;
+
                 if (Application.isPlaying)
                 {
                     VRCSnowEditorPresets.SyncProxyToRunningUdon(ctrl);
@@ -275,24 +415,25 @@ namespace VRCSnow.Editor
                     VRCSnowSceneViewPreview.MarkDirty();
                     SceneView.RepaintAll();
                 }
+                if (layoutMutated) GUIUtility.ExitGUI();
             }
 
             // 2b. First-Screen Direct Atmosphere & Dark-Scene Restraint Strip
             DrawFirstScreenAtmosQuickStrip();
 
             // 3. Direct Atmosphere Material Tuning
-            DrawMaterialQuickSection("PanelGpuSnow", "主力 GPU 循环雪盒材质 (GpuSnowVolume)", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_GpuSnowVolume.mat",
+            DrawMaterialQuickSection("PanelGpuSnow", "近景雪花", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_GpuSnowVolume.mat",
                 new[] { "_FallSpeed", "_FlutterAmplitude", "_TurbulenceStrength", "_FlakeSizeMax", "_MotionStretch", "_GlimmerIntensity", "_ShadowVisibility" },
-                new[] { "基础下落速 (m/s)", "空气飘摇幅度 (m)", "3D 湍流扰动", "最大雪花尺寸 (m)", "暴雪速度拉伸", "空中雪晶微闪", "暗部飘雪克制 (夜景防自发光)" });
+                new[] { "下落速度 (m/s)", "飘摇幅度 (m)", "风场扰动", "最大尺寸 (m)", "速度拉伸", "空中微闪", "暗部亮度" });
 
-            DrawMaterialQuickSection("PanelParallax", "6 层远景视差雪幕材质 (ParallaxSnowShells)", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_ParallaxSnowShells.mat",
+            DrawMaterialQuickSection("PanelParallax", "远景雪幕", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_ParallaxSnowShells.mat",
                 new[] { "_ShellDensity", "_FallSpeed", "_WindShearScale", "_GustBreakup", "_LightResponse", "_ShadowVisibility" },
-                new[] { "远景雪幕密度", "远景下落速度", "风切斜向拉伸", "3D 阵风雪波破型", "天空与局部光响应", "暗部飘雪克制 (夜景防自发光)" });
+                new[] { "雪幕密度", "下落速度", "风切拉伸", "阵风破型", "光照响应", "暗部亮度" });
 
-            DrawMaterialQuickSection("PanelFog", "3D Raymarch 体积雪雾与贴地吹雪 (VolumetricSnowFog)", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_VolumetricSnowFog.mat",
+            DrawMaterialQuickSection("PanelFog", "雪雾与贴地吹雪", VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_VolumetricSnowFog.mat",
                 new[] { "_FogDensity", "_GroundDriftDensity", "_GroundDriftHeight", "_GroundDriftSpeed", "_PointLightHaloStrength", "_LocalLightTintStrength", "_IndoorSuppress" },
-                new[] { "高空体积雪雾密度", "3D 贴地吹雪密度", "贴地吹雪层高度 (m)", "贴地吹雪风速", "路灯/聚光灯 3D 体积光晕", "VRCLV / 局部场景光染色", "室内抑雾比例" },
-                ctrl.qualityTier >= 2 ? "当前为 VR 轻量档，3D 体积雪雾已自动关闭以保帧率；切回「均衡」或「极致」即可预览以下滑块。" : null);
+                new[] { "雪雾密度", "贴地吹雪密度", "吹雪高度 (m)", "吹雪速度", "灯光光晕", "局部光染色", "室内抑雾" },
+                ctrl.qualityTier >= 2 ? "当前为轻量画质，雪雾已关闭；切回「中」或「高」即可预览。" : null);
 
             DrawFrostedWindowQuickSection();
         }
@@ -302,40 +443,54 @@ namespace VRCSnow.Editor
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_FrostedWindow.mat");
             if (mat == null) return;
 
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelFrostGlass", "高清自然结冰玻璃窗材质 (2048px 无裂纹零闪烁)", false))
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelFrostGlass", "窗户结冰", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
-                EditorGUILayout.LabelField("一键结冰玻璃预设：", EditorStyles.miniBoldLabel);
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("清透薄冰", EditorStyles.miniButtonLeft))
+                if (GUILayout.Button("薄冰", EditorStyles.miniButtonLeft))
                 {
-                    ApplyIceWindowPreset(mat, 0.68f, 0.55f, 0.40f, 0.009f, 0.0028f, 0.09f, 0.014f);
+                    ApplyIceWindowPreset(mat, 0.44f, 0.90f, 0.64f, 0.85f, 0.58f, 0.78f, 0.014f, 0.0036f, 0.16f, 0.012f);
                 }
-                if (GUILayout.Button("高清自然结冰 (推荐)", EditorStyles.miniButtonMid))
+                if (GUILayout.Button("自然结冰", EditorStyles.miniButtonMid))
                 {
-                    ApplyIceWindowPreset(mat, 0.90f, 0.88f, 0.65f, 0.0135f, 0.0062f, 0.16f, 0.024f);
+                    ApplyIceWindowPreset(mat, 0.62f, 0.88f, 0.58f, 1.05f, 0.72f, 0.92f, 0.020f, 0.0052f, 0.24f, 0.016f);
                 }
-                if (GUILayout.Button("极寒厚冰雾", EditorStyles.miniButtonRight))
+                if (GUILayout.Button("厚冰", EditorStyles.miniButtonRight))
                 {
-                    ApplyIceWindowPreset(mat, 1.08f, 1.15f, 0.92f, 0.017f, 0.0125f, 0.30f, 0.042f);
+                    ApplyIceWindowPreset(mat, 0.96f, 0.66f, 0.44f, 1.25f, 0.95f, 1.20f, 0.028f, 0.0085f, 0.36f, 0.026f);
                 }
                 EditorGUILayout.EndHorizontal();
                 VRCSnowEditorUI.DrawDivider();
 
+                if (mat.HasProperty("_UsePaneUVEdge"))
+                {
+                    bool curEdge = mat.GetFloat("_UsePaneUVEdge") > 0.5f;
+                    bool nextEdge = EditorGUILayout.Toggle(new GUIContent("按单窗边框集中", "单格标准 0..1 UV 窗建议开启；大面积平铺幕墙/拼接玻璃可关闭。"), curEdge);
+                    if (nextEdge != curEdge)
+                    {
+                        Undo.RecordObject(mat, "Toggle _UsePaneUVEdge");
+                        mat.SetFloat("_UsePaneUVEdge", nextEdge ? 1f : 0f);
+                        EditorUtility.SetDirty(mat);
+                        SceneView.RepaintAll();
+                    }
+                }
+
                 string[] props =
                 {
-                    "_IceTiling", "_IceDetailScale", "_IceParallaxDepth",
-                    "_CrustDetail", "_BeadStrength", "_NormalStrength",
-                    "_FrostAmount", "_IceVariation", "_RefractionStrength",
-                    "_BlurStrength", "_FrostOpacity", "_GlassReflection", "_SparkleStrength"
+                    "_FrostAmount", "_IceVariation", "_EdgeFrostBias",
+                    "_RefractionStrength", "_NormalStrength", "_FrostOpacity",
+                    "_BlurStrength", "_IceTiling", "_IceDetailScale",
+                    "_IceParallaxDepth", "_CrustDetail", "_BeadStrength",
+                    "_GlassReflection", "_SparkleStrength"
                 };
                 string[] labels =
                 {
-                    "冰纹整体缩放", "超清细冰晶颗粒缩放", "冰膜立体厚度视差",
-                    "细密冰晶颗粒感", "冷凝冻珠纹理强度", "冰面凹凸立体锐度",
-                    "整体结冰浓度", "清透↔厚冰自然过渡", "冰面折射幅度",
-                    "冰雾柔焦模糊半径", "冰霜白透度 (越低越透)", "冰面光滑反光", "细微冰晶星闪与暖光"
+                    "结冰程度", "分布不均", "边缘集中",
+                    "折射强度", "法线凹凸", "白霜浓度",
+                    "模糊半径", "冰纹缩放", "细节缩放",
+                    "厚度视差", "冰晶颗粒", "冻珠纹理",
+                    "表面反光", "细微高光"
                 };
                 EditorGUI.BeginChangeCheck();
                 for (int i = 0; i < props.Length; i++)
@@ -345,9 +500,9 @@ namespace VRCSnow.Editor
                     if (idx < 0 || mat.shader.GetPropertyType(idx) != UnityEngine.Rendering.ShaderPropertyType.Range) continue;
                     Vector2 range = mat.shader.GetPropertyRangeLimits(idx);
                     float v = mat.GetFloat(props[i]);
-                    float hardMin = range.x > 0f ? Mathf.Min(range.x, range.x * 0.25f) : range.x;
-                    float hardMax = IsUnitBoundedProp(props[i], range) ? range.y : range.y * 3.0f;
-                    float nv = VRCSnowEditorUI.DrawSoftSlider(labels[i], v, range.x, range.y, hardMin, hardMax);
+                    ComputeSoftBounds(props[i], range, out float hardMin, out float hardMax);
+                    string tip = hardMax > range.y + 1e-4f ? $"右侧可手输至 {hardMax:0.##}。" : "";
+                    float nv = VRCSnowEditorUI.DrawSoftSlider(new GUIContent(labels[i], tip), v, range.x, range.y, hardMin, hardMax);
                     if (!Mathf.Approximately(nv, v))
                     {
                         Undo.RecordObject(mat, "Edit " + props[i]);
@@ -364,48 +519,61 @@ namespace VRCSnow.Editor
         }
 
         private static void ApplyIceWindowPreset(
-            Material mat, float amount, float crust, float beads,
+            Material mat, float amount, float variation, float edgeBias,
+            float crust, float beads, float normalStr,
             float refr, float blur, float opacity, float parallax)
         {
             if (mat == null) return;
             Undo.RecordObject(mat, "Apply VRCSnow Ice Window Preset");
-            mat.SetFloat("_FrostAmount", amount);
-            mat.SetFloat("_CrustDetail", crust);
-            mat.SetFloat("_BeadStrength", beads);
-            mat.SetFloat("_RefractionStrength", refr);
-            mat.SetFloat("_BlurStrength", blur);
-            mat.SetFloat("_FrostOpacity", opacity);
-            mat.SetFloat("_IceParallaxDepth", parallax);
+            if (mat.HasProperty("_FrostAmount")) mat.SetFloat("_FrostAmount", amount);
+            if (mat.HasProperty("_IceVariation")) mat.SetFloat("_IceVariation", variation);
+            if (mat.HasProperty("_EdgeFrostBias")) mat.SetFloat("_EdgeFrostBias", edgeBias);
+            if (mat.HasProperty("_CrustDetail")) mat.SetFloat("_CrustDetail", crust);
+            if (mat.HasProperty("_BeadStrength")) mat.SetFloat("_BeadStrength", beads);
+            if (mat.HasProperty("_NormalStrength")) mat.SetFloat("_NormalStrength", normalStr);
+            if (mat.HasProperty("_RefractionStrength")) mat.SetFloat("_RefractionStrength", refr);
+            if (mat.HasProperty("_BlurStrength")) mat.SetFloat("_BlurStrength", blur);
+            if (mat.HasProperty("_FrostOpacity")) mat.SetFloat("_FrostOpacity", opacity);
+            if (mat.HasProperty("_IceParallaxDepth")) mat.SetFloat("_IceParallaxDepth", parallax);
             EditorUtility.SetDirty(mat);
             SceneView.RepaintAll();
         }
 
         private void DrawMaterialsAndMasksTab()
         {
-            // 1. Unified Artist Quick Setup: 1-Click Material Snow, Dual-Mode Object/Terrain Snow,
-            //    Unlimited NoSnowBlockers, Glass Roof 1:1 Sealing, Per-Object Snow Rules & 3D Melt Boxes!
             _quickSetup.DrawGUI();
 
             VRCSnowEditorUI.DrawDivider();
 
-            // 2. Random Sloped-Roof & Eave Snow-Powder Shedding (collapsible to keep Quick Setup clean)
-            VRCSnowRoofSnowShed[] sceneSheds = UnityEngine.Object.FindObjectsOfType<VRCSnowRoofSnowShed>();
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelRoofShed", "斜坡屋顶随机落雪粉 (RoofSnowShed — 场景已有 " + sceneSheds.Length + " 处)", false))
+            if (Event.current.type == EventType.Layout && EditorApplication.timeSinceStartup >= _nextTab1ScanTime)
+            {
+                _nextTab1ScanTime = EditorApplication.timeSinceStartup + 0.6d;
+                _cachedSceneSheds = UnityEngine.Object.FindObjectsOfType<VRCSnowRoofSnowShed>();
+                _cachedSnowMats = CollectSceneSnowMaterials();
+            }
+
+            VRCSnowRoofSnowShed[] sceneSheds = _cachedSceneSheds;
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelRoofShed", "屋顶落雪粉 (" + sceneSheds.Length + " 处)", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-                EditorGUILayout.LabelField("摆放在屋檐或斜坡边缘后，每隔数秒随机释放双层雪块+雪粉雾，风速越大触发越频密并自动顺风飘散。", VRCSnowEditorUI.WordWrapMiniStyle);
+                EditorGUILayout.LabelField("摆在屋檐边缘后，会随机飘落雪块和雪粉，风越大越频繁。", VRCSnowEditorUI.WordWrapMiniStyle);
                 EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("新建屋顶随机落雪粉 (RoofSnowShed)", GUILayout.Height(24f)))
+                if (GUILayout.Button("新建屋顶落雪粉", GUILayout.Height(24f)))
                 {
                     CreateRoofSnowShedMenu();
+                    _nextTab1ScanTime = 0d;
+                    GUIUtility.ExitGUI();
                 }
                 using (new EditorGUI.DisabledScope(!Application.isPlaying || sceneSheds.Length == 0))
                 {
-                    if (GUILayout.Button("立即触发落雪粉", EditorStyles.miniButton, GUILayout.Width(104f), GUILayout.Height(24f)))
+                    if (GUILayout.Button("测试触发", EditorStyles.miniButton, GUILayout.Width(76f), GUILayout.Height(24f)))
                     {
                         for (int i = 0; i < sceneSheds.Length; i++)
                         {
-                            if (sceneSheds[i] != null) sceneSheds[i].TriggerShedNow();
+                            if (sceneSheds[i] == null) continue;
+                            VRC.Udon.UdonBehaviour ub = UdonSharpEditorUtility.GetBackingUdonBehaviour(sceneSheds[i]);
+                            if (ub != null) ub.SendCustomEvent("TriggerShedNow");
+                            else sceneSheds[i].TriggerShedNow();
                         }
                     }
                 }
@@ -413,18 +581,17 @@ namespace VRCSnow.Editor
                 EditorGUILayout.EndVertical();
             }
 
-            // 3. Auto-Discover & Batch-Tune All Scene LitSnowSurface / LitSnowTerrain / SnowAccumOverlay Materials
-            List<Material> snowMats = CollectSceneSnowMaterials();
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelBatchSnowMats", "场景积雪材质批量同步（已发现 " + snowMats.Count + " 个材质）", false))
+            List<Material> snowMats = _cachedSnowMats;
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelBatchSnowMats", "批量调积雪材质 (" + snowMats.Count + " 个)", false))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 if (snowMats.Count == 0)
                 {
-                    EditorGUILayout.LabelField("当前场景中尚未发现使用 LitSnowSurface / LitSnowTerrain / SnowAccumOverlay 的材质。可使用上方「一键赋予雪地效果」快速接入。", VRCSnowEditorUI.WordWrapMiniStyle);
+                    EditorGUILayout.LabelField("场景里还没有积雪材质，可以先用上面工具添加。", VRCSnowEditorUI.WordWrapMiniStyle);
                 }
                 else
                 {
-                    if (GUILayout.Button("一键为全部积雪材质补全公用贴图", GUILayout.Height(24f)))
+                    if (GUILayout.Button("补全公用雪效贴图", GUILayout.Height(24f)))
                     {
                         for (int i = 0; i < snowMats.Count; i++)
                         {
@@ -433,16 +600,16 @@ namespace VRCSnow.Editor
                     }
 
                     Material refMat = snowMats[0];
-                    DrawBatchFloatSlider(snowMats, refMat, "_SnowCoverage", "批量积雪覆盖倍率", 0f, 2f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_SnowThickness", "批量积雪厚度倍率", 0f, 2f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_WindBuildupMul", "批量迎风面积雪", 0f, 1.5f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_BreakupIntensity", "批量雪边破型强度", 0f, 1.2f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_CreviceFill", "批量缝隙优先填充", 0f, 1f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_GlimmerIntensity", "批量 VR 雪晶星闪", 0f, 2.5f);
-                    DrawBatchFloatSlider(snowMats, refMat, "_SubsurfaceStrength", "批量冰蓝次表面散射", 0f, 2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_SnowCoverage", "积雪覆盖", 0f, 2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_SnowThickness", "积雪厚度", 0f, 2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_WindBuildupMul", "迎风挂雪", 0f, 1.5f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_BreakupIntensity", "边缘破型", 0f, 1.2f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_CreviceFill", "缝隙填充", 0f, 1f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_GlimmerIntensity", "雪面星闪", 0f, 2.5f);
+                    DrawBatchFloatSlider(snowMats, refMat, "_SubsurfaceStrength", "背光散射", 0f, 2f);
 
                     EditorGUILayout.Space(4f);
-                    if (GUILayout.Button("保存所有材质修改", GUILayout.Height(24f)))
+                    if (GUILayout.Button("保存材质修改", GUILayout.Height(24f)))
                     {
                         AssetDatabase.SaveAssets();
                     }
@@ -451,13 +618,13 @@ namespace VRCSnow.Editor
             }
         }
 
-        [MenuItem("Tools/VRCSnow/创建防雪空气墙 (NoSnowBlocker)", false, 12)]
+        [MenuItem("Tools/VRCSnow/创建防雪空气墙", false, 13)]
         public static void CreateNoSnowBlockerMenu()
         {
             VRCSnowQuickSetupDrawer.CreateNoSnowZone(false);
         }
 
-        [MenuItem("Tools/VRCSnow/创建屋顶随机落雪粉 (RoofSnowShed)", false, 13)]
+        [MenuItem("Tools/VRCSnow/创建屋顶落雪粉", false, 14)]
         public static void CreateRoofSnowShedMenu()
         {
             GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RoofSnowShedPrefabPath);
@@ -588,9 +755,9 @@ namespace VRCSnow.Editor
                     if (idx < 0 || mat.shader.GetPropertyType(idx) != UnityEngine.Rendering.ShaderPropertyType.Range) continue;
                     Vector2 range = mat.shader.GetPropertyRangeLimits(idx);
                     float v = mat.GetFloat(props[i]);
-                    float hardMin = range.x > 0f ? Mathf.Min(range.x, range.x * 0.25f) : range.x;
-                    float hardMax = IsUnitBoundedProp(props[i], range) ? range.y : range.y * 3.0f;
-                    float nv = VRCSnowEditorUI.DrawSoftSlider(labels[i], v, range.x, range.y, hardMin, hardMax);
+                    ComputeSoftBounds(props[i], range, out float hardMin, out float hardMax);
+                    string tip = hardMax > range.y + 1e-4f ? $"右侧可手输至 {hardMax:0.##}。" : "";
+                    float nv = VRCSnowEditorUI.DrawSoftSlider(new GUIContent(labels[i], tip), v, range.x, range.y, hardMin, hardMax);
                     if (!Mathf.Approximately(nv, v))
                     {
                         Undo.RecordObject(mat, "Edit " + props[i]);
@@ -606,6 +773,36 @@ namespace VRCSnow.Editor
             }
         }
 
+        private static void ComputeSoftBounds(string propName, Vector2 range, out float hardMin, out float hardMax)
+        {
+            if (propName == "_ShadowVisibility")
+            {
+                hardMin = range.x;
+                hardMax = range.y;
+                return;
+            }
+            if (propName == "_LocalLightTintStrength")
+            {
+                hardMin = 0f;
+                hardMax = 6.0f;
+                return;
+            }
+            if (propName == "_GroundDriftDensity")
+            {
+                hardMin = 0f;
+                hardMax = 1.2f;
+                return;
+            }
+            if (propName == "_PointLightHaloStrength" || propName == "_ShellDensity")
+            {
+                hardMin = 0f;
+                hardMax = 12.0f;
+                return;
+            }
+            hardMin = range.x > 0f ? Mathf.Min(range.x, range.x * 0.25f) : range.x;
+            hardMax = IsUnitBoundedProp(propName, range) ? range.y : range.y * 3.0f;
+        }
+
         private static bool IsUnitBoundedProp(string propName, Vector2 range)
         {
             if (range.y > 1.0001f) return false;
@@ -613,7 +810,8 @@ namespace VRCSnow.Editor
                 || propName.IndexOf("Suppress", System.StringComparison.OrdinalIgnoreCase) >= 0
                 || propName.IndexOf("Visibility", System.StringComparison.OrdinalIgnoreCase) >= 0
                 || propName.IndexOf("Breakup", System.StringComparison.OrdinalIgnoreCase) >= 0
-                || propName.IndexOf("Variation", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                || propName.IndexOf("Variation", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || propName.IndexOf("Bias", System.StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static void DrawFirstScreenAtmosQuickStrip()
@@ -623,30 +821,32 @@ namespace VRCSnow.Editor
             Material matFog = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_VolumetricSnowFog.mat");
             if (matGpu == null && matParallax == null && matFog == null) return;
 
-            if (VRCSnowEditorUI.DrawSectionHeader("PanelQuickAtmos", "暗部飘雪克制、路灯光晕与空间雪感（直调）", true))
+            if (VRCSnowEditorUI.DrawSectionHeader("PanelQuickAtmos", "常用画面微调", true))
             {
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
 
-                // Synchronized dark-scene snow restraint across both near GPU flakes & distant parallax shells
-                Material shadowSrc = (matGpu != null && matGpu.HasProperty("_ShadowVisibility"))
-                    ? matGpu
-                    : ((matParallax != null && matParallax.HasProperty("_ShadowVisibility")) ? matParallax : null);
-                if (shadowSrc != null)
+                bool hasGpuVis = matGpu != null && matGpu.HasProperty("_ShadowVisibility");
+                bool hasParVis = matParallax != null && matParallax.HasProperty("_ShadowVisibility");
+                if (hasGpuVis || hasParVis)
                 {
-                    float curVis = shadowSrc.GetFloat("_ShadowVisibility");
+                    float curVis = hasGpuVis ? matGpu.GetFloat("_ShadowVisibility") : matParallax.GetFloat("_ShadowVisibility");
+                    bool mixedVis = hasGpuVis && hasParVis && !Mathf.Approximately(curVis, matParallax.GetFloat("_ShadowVisibility"));
+                    bool prevMixed = EditorGUI.showMixedValue;
+                    EditorGUI.showMixedValue = mixedVis;
                     EditorGUI.BeginChangeCheck();
                     float nextVis = VRCSnowEditorUI.DrawSoftSlider(
-                        new GUIContent("暗部飘雪克制 (夜景防惨白)", "同时调节近景 GPU 雪花与远景雪幕在纯暗影/无灯角落的残留亮度（0.08=纯暗极度隐蔽，灯光一照立刻亮起；0.62=默认平衡；1.0=始终明亮）。"),
+                        new GUIContent("暗部雪花亮度", "同时调近景雪花和远景雪幕在暗处的亮度，越低夜景越自然。"),
                         curVis, 0.08f, 1.0f, 0.08f, 1.0f);
+                    EditorGUI.showMixedValue = prevMixed;
                     if (EditorGUI.EndChangeCheck())
                     {
-                        if (matGpu != null && matGpu.HasProperty("_ShadowVisibility"))
+                        if (hasGpuVis)
                         {
                             Undo.RecordObject(matGpu, "Edit _ShadowVisibility");
                             matGpu.SetFloat("_ShadowVisibility", nextVis);
                             EditorUtility.SetDirty(matGpu);
                         }
-                        if (matParallax != null && matParallax.HasProperty("_ShadowVisibility"))
+                        if (hasParVis)
                         {
                             Undo.RecordObject(matParallax, "Edit _ShadowVisibility");
                             matParallax.SetFloat("_ShadowVisibility", nextVis);
@@ -658,18 +858,18 @@ namespace VRCSnow.Editor
 
                 if (matFog != null)
                 {
-                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_PointLightHaloStrength", "路灯/聚光灯 3D 雪雾光晕", 0f, 4.0f,
-                        "实时响应场景 Unity Point / Spot 灯光（含聚光灯丁达尔锥光）与 VRCLV 动态点光；右侧可手输至 12.0。", 0f, 12.0f);
-                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_LocalLightTintStrength", "VRCLV / 局部场景光染色", 0f, 2.5f,
-                        "自动零依赖读取 VRC Light Volumes v2/v3 局部灯光色温（无 VRCLV 时回退 Unity Light Probes）；右侧可手输至 6.0。", 0f, 6.0f);
-                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_GroundDriftDensity", "3D 贴地吹雪密度", 0f, 0.35f,
-                        "随斜坡自动贴合地形的 3D 体积贴地风雪烟；右侧可手输至 1.2。", 0f, 1.2f);
+                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_PointLightHaloStrength", "灯光雪雾光晕", 0f, 4.0f,
+                        "响应点光、聚光灯与 VRCLV 光源，右侧可手输至 12.0。", 0f, 12.0f);
+                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_LocalLightTintStrength", "局部光染色", 0f, 2.5f,
+                        "跟随 VRCLV / 光探针染色，右侧可手输至 6.0。", 0f, 6.0f);
+                    VRCSnowEditorUI.DrawMatSoftSlider(matFog, "_GroundDriftDensity", "贴地吹雪密度", 0f, 0.35f,
+                        "右侧可手输至 1.2。", 0f, 1.2f);
                 }
 
                 if (matParallax != null)
                 {
-                    VRCSnowEditorUI.DrawMatSoftSlider(matParallax, "_ShellDensity", "远景 6 层雪幕密度", 0f, 4.0f,
-                        "6 层视差远景雪幕密度（支持实时点光/聚光灯光柱照亮）；右侧可手输至 12.0。", 0f, 12.0f);
+                    VRCSnowEditorUI.DrawMatSoftSlider(matParallax, "_ShellDensity", "远景雪幕密度", 0f, 4.0f,
+                        "右侧可手输至 12.0。", 0f, 12.0f);
                 }
 
                 EditorGUILayout.EndVertical();

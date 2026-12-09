@@ -31,6 +31,27 @@ namespace VRCSnow.Editor
         private bool _includeDemoSceneInExport = false;
         private bool _hasScanned;
 
+        private static string ResolveShaderDiskPath(string assetPath)
+        {
+            if (string.IsNullOrEmpty(assetPath)) return null;
+            if (File.Exists(assetPath)) return assetPath;
+            if (assetPath.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
+            {
+                UnityEditor.PackageManager.PackageInfo info = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(assetPath);
+                if (info != null && !string.IsNullOrEmpty(info.resolvedPath))
+                {
+                    string prefix = "Packages/" + info.name + "/";
+                    if (assetPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string rel = assetPath.Substring(prefix.Length);
+                        string combined = Path.Combine(info.resolvedPath, rel);
+                        if (File.Exists(combined)) return combined;
+                    }
+                }
+            }
+            return null;
+        }
+
         private static bool ShaderUsesGrabPass(Shader sh)
         {
             if (sh == null) return false;
@@ -39,11 +60,23 @@ namespace VRCSnow.Editor
             bool hasGrab = false;
             try
             {
-                string path = AssetDatabase.GetAssetPath(sh);
-                if (!string.IsNullOrEmpty(path) && path.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+                string assetPath = AssetDatabase.GetAssetPath(sh);
+                string diskPath = ResolveShaderDiskPath(assetPath);
+                if (!string.IsNullOrEmpty(diskPath))
                 {
-                    string src = File.ReadAllText(path);
-                    hasGrab = Regex.IsMatch(src, @"\bGrabPass\b");
+                    if (diskPath.EndsWith(".shader", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string src = File.ReadAllText(diskPath);
+                        // Strip block and line comments so commented-out GrabPass never false-positives
+                        src = Regex.Replace(src, @"/\*[\s\S]*?\*/", string.Empty);
+                        src = Regex.Replace(src, @"//[^\r\n]*", string.Empty);
+                        hasGrab = Regex.IsMatch(src, @"\bGrabPass\s*\{");
+                    }
+                    else if (diskPath.EndsWith(".shadergraph", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string src = File.ReadAllText(diskPath);
+                        hasGrab = src.IndexOf("SceneColorNode", StringComparison.Ordinal) >= 0;
+                    }
                 }
             }
             catch
@@ -57,42 +90,60 @@ namespace VRCSnow.Editor
         public void RunScan()
         {
             _checks.Clear();
+            ShaderGrabPassCache.Clear();
             _hasScanned = true;
 
-            // 1. Core Built Assets check (v1.5 complete physics + Houdini asset suite)
+            // 1. Core Built Assets check (separate procedural assets from baked PNG textures)
             GameObject rigPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RigPrefabPath);
             Texture3D volTex = AssetDatabase.LoadAssetAtPath<Texture3D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_VolumeNoise3D.asset");
             RenderTexture fpA = AssetDatabase.LoadAssetAtPath<RenderTexture>(VRCSnowAssetBuilder.TexDir + "/RT_VRCSnow_FootprintA.renderTexture");
             RenderTexture fpB = AssetDatabase.LoadAssetAtPath<RenderTexture>(VRCSnowAssetBuilder.TexDir + "/RT_VRCSnow_FootprintB.renderTexture");
+            Material snowOverlayMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_SnowOverlay.mat");
+            bool missingProcedural = rigPrefab == null || volTex == null || fpA == null || fpB == null || snowOverlayMat == null;
+
             Texture2D bnTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_BlueNoise64.png");
             Texture2D glintTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_GlintDict.png");
             Texture2D iceMaskTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_GroundIce_Masks.png");
             Texture2D iceNormTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_GroundIce_N.png");
             Texture2D winIceMaskTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_WindowIce_Masks.png");
             Texture2D winIceNormTex = AssetDatabase.LoadAssetAtPath<Texture2D>(VRCSnowAssetBuilder.TexDir + "/T_VRCSnow_WindowIce_N.png");
-            Material snowOverlayMat = AssetDatabase.LoadAssetAtPath<Material>(VRCSnowAssetBuilder.MatDir + "/M_VRCSnow_SnowOverlay.mat");
-            if (rigPrefab == null || volTex == null || fpA == null || fpB == null || bnTex == null || glintTex == null || iceMaskTex == null || iceNormTex == null || winIceMaskTex == null || winIceNormTex == null || snowOverlayMat == null)
+            bool missingBakedPng = bnTex == null || glintTex == null || iceMaskTex == null || iceNormTex == null || winIceMaskTex == null || winIceNormTex == null;
+
+            if (missingProcedural || missingBakedPng)
             {
+                string detail;
+                if (missingProcedural && missingBakedPng)
+                {
+                    detail = "缺少部分预制体/缓冲与离线烘焙贴图。可先点右侧补齐程序化资产，烘焙 PNG 请从发行包重新导入 Textures/ 目录。";
+                }
+                else if (missingProcedural)
+                {
+                    detail = "缺少核心预制体、3D 噪声或脚印缓冲，点右侧即可补齐（不覆盖已有调参）。";
+                }
+                else
+                {
+                    detail = "缺少部分烘焙雪冰贴图（Textures/*.png），请从发行包重新导入 Assets/VRCSnowSystem/Textures/。";
+                }
                 _checks.Add(new CheckItem
                 {
-                    Title = "核心资产与预制体 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
+                    Title = "核心资产 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
                     Status = VRCSnowEditorUI.StatusKind.Error,
-                    Detail = "检测到缺少核心程序化雪景网格、脚印缓冲、蓝噪声、星闪字典或 2048px 冰晶贴图，请一键补齐（不会覆盖已有调参）。",
-                    FixButtonLabel = "一键补齐缺失资产",
-                    FixAction = () =>
+                    Detail = detail,
+                    FixButtonLabel = missingProcedural && !Application.isPlaying ? "补齐缺失资产" : null,
+                    FixAction = missingProcedural && !Application.isPlaying ? (Action)(() =>
                     {
                         VRCSnowAssetBuilder.BuildAllCoreAssets(false, false);
                         RunScan();
-                    }
+                    }) : null
                 });
             }
             else
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "核心资产与预制体 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
+                    Title = "核心资产 (" + VRCSnowAssetBuilder.ReleaseVersion + ")",
                     Status = VRCSnowEditorUI.StatusKind.Ok,
-                    Detail = "已就绪（72k 双壳暴风雪盒、6 层视差雪幕、1 米物理深雪毯、屋顶落雪粉、2048² 深度图、1024² 脚印缓冲、星闪字典、地面结冰与 2048px 高清窗冰贴图完整）。"
+                    Detail = "雪盒、雪幕、深度图、脚印缓冲与贴图完整。"
                 });
             }
 
@@ -102,11 +153,11 @@ namespace VRCSnow.Editor
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "雪天主控预制体",
+                    Title = "雪天主控",
                     Status = VRCSnowEditorUI.StatusKind.Error,
-                    Detail = "当前场景中未放置 VRCSnowWeatherRig，降雪与全局积雪未激活。",
-                    FixButtonLabel = "拖入主控",
-                    FixAction = () =>
+                    Detail = "当前场景缺少雪天主控，降雪与屋顶防雪未启用。",
+                    FixButtonLabel = Application.isPlaying ? null : "放入主控",
+                    FixAction = Application.isPlaying ? (Action)null : (() =>
                     {
                         GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(VRCSnowAssetBuilder.RigPrefabPath);
                         if (pf == null)
@@ -120,28 +171,39 @@ namespace VRCSnow.Editor
                             inst.transform.position = Vector3.zero;
                             Undo.RegisterCreatedObjectUndo(inst, "Add VRCSnowWeatherRig");
                             Selection.activeGameObject = inst;
+                            VRCSnowSceneViewPreview.MarkDirty();
+                            SceneView.RepaintAll();
                         }
                         RunScan();
-                    }
+                    })
                 });
             }
             else
             {
-                bool occOk = VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(ctrl, out string occDiag);
+                bool occOk = VRCSnowQuickSetupDrawer.IsWeatherRigOcclusionHealthy(ctrl, out string occDiag, out bool occHardErr);
                 VRCSnowWeatherController capturedCtrl = ctrl;
+                bool canFixOcc = !occOk && !(occHardErr && Application.isPlaying);
                 _checks.Add(new CheckItem
                 {
-                    Title = "雪天主控与屋顶防漏雪绑定",
-                    Status = occOk ? VRCSnowEditorUI.StatusKind.Ok : VRCSnowEditorUI.StatusKind.Error,
+                    Title = "雪天主控与屋顶防漏雪",
+                    Status = occOk ? VRCSnowEditorUI.StatusKind.Ok
+                           : (occHardErr ? VRCSnowEditorUI.StatusKind.Error : VRCSnowEditorUI.StatusKind.Warning),
                     Detail = occOk
-                        ? "已就绪（" + ctrl.gameObject.name + "），顶视 2048² 深度相机绑定完整，多人同步：" + (ctrl.syncWeatherOverNetwork ? "开" : "关") + "。"
+                        ? "已就绪（" + ctrl.gameObject.name + "），防雪深度相机绑定正常，多人同步：" + (ctrl.syncWeatherOverNetwork ? "开" : "关") + "。"
                         : occDiag,
-                    FixButtonLabel = occOk ? null : "一键修复",
-                    FixAction = occOk ? (Action)null : (() =>
+                    FixButtonLabel = canFixOcc ? (occHardErr ? "修复绑定" : "开启防雪") : null,
+                    FixAction = canFixOcc ? (Action)(() =>
                     {
-                        VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(capturedCtrl);
+                        if (occHardErr)
+                        {
+                            VRCSnowQuickSetupDrawer.AutoRepairWeatherRigOcclusion(capturedCtrl);
+                        }
+                        else
+                        {
+                            VRCSnowEditorPresets.ApplyControllerMutation(capturedCtrl, "Enable VRCSnow Overhead Occlusion", c => c.useOverheadOcclusion = true);
+                        }
                         RunScan();
-                    })
+                    }) : null
                 });
             }
 
@@ -154,8 +216,11 @@ namespace VRCSnow.Editor
                 if (lights[i].type == LightType.Directional && lights[i].enabled && lights[i].gameObject.activeInHierarchy)
                 {
                     if (primaryDir == null || lights[i].intensity > primaryDir.intensity) primaryDir = lights[i];
-                    // Baked-only directional lights do NOT activate _CameraDepthTexture in VRChat Built-in RP (P2-4)
-                    if (lights[i].lightmapBakeType != LightmapBakeType.Baked && lights[i].shadows != LightShadows.None)
+                    // Baked-only, zero-intensity, or empty-cullingMask directional lights do NOT activate _CameraDepthTexture in Built-in RP
+                    if (lights[i].lightmapBakeType != LightmapBakeType.Baked
+                        && lights[i].shadows != LightShadows.None
+                        && lights[i].intensity > 0.0001f
+                        && lights[i].cullingMask != 0)
                     {
                         hasDepthLight = true;
                     }
@@ -166,10 +231,10 @@ namespace VRCSnow.Editor
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "VRChat 深度图光源 (_CameraDepthTexture)",
+                    Title = "深度图方向光 (_CameraDepthTexture)",
                     Status = VRCSnowEditorUI.StatusKind.Error,
-                    Detail = "场景没有开启实时阴影的方向光！在 VRChat 内体积雪雾与软边雪花将因缺少深度图而显示异常。",
-                    FixButtonLabel = "创建极低开销 DepthLight",
+                    Detail = "场景没有开启实时阴影的有效方向光，VRChat 内体积雪雾与软边雪花会因缺少深度图而显示异常。",
+                    FixButtonLabel = "创建深度图方向光",
                     FixAction = () =>
                     {
                         GameObject go = new GameObject("VRCSnow_DepthLight");
@@ -181,6 +246,8 @@ namespace VRCSnow.Editor
                         dl.color = Color.white;
                         go.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
                         Undo.RegisterCreatedObjectUndo(go, "Create VRCSnow DepthLight");
+                        VRCSnowSceneViewPreview.MarkDirty();
+                        SceneView.RepaintAll();
                         RunScan();
                     }
                 });
@@ -189,7 +256,7 @@ namespace VRCSnow.Editor
             {
                 _checks.Add(new CheckItem
                 {
-                    Title = "VRChat 深度图光源 (_CameraDepthTexture)",
+                    Title = "深度图方向光 (_CameraDepthTexture)",
                     Status = VRCSnowEditorUI.StatusKind.Ok,
                     Detail = "已检测到开启阴影的方向光，VRChat 内深度图将正常激活。"
                 });
@@ -198,38 +265,50 @@ namespace VRCSnow.Editor
             // 4. Snow Rig Layer 1 (TransparentFX) Protection Check
             if (ctrl != null)
             {
-                bool badLayer = (ctrl.gpuSnowVolumeRenderer != null && ctrl.gpuSnowVolumeRenderer.gameObject.layer != 1)
-                             || (ctrl.parallaxSnowShellsRenderer != null && ctrl.parallaxSnowShellsRenderer.gameObject.layer != 1)
-                             || (ctrl.driftingSnowRenderer != null && ctrl.driftingSnowRenderer.gameObject.layer != 1)
-                             || (ctrl.volumetricSnowFogRenderer != null && ctrl.volumetricSnowFogRenderer.gameObject.layer != 1)
-                             || (ctrl.footSnowPuffParticles != null && ctrl.footSnowPuffParticles.gameObject.layer != 1);
-                if (badLayer)
+                List<GameObject> badRigLayerObjs = new List<GameObject>();
+                void CheckLayer1(Component comp)
                 {
+                    if (comp != null && comp.gameObject != null && comp.gameObject.layer != 1)
+                    {
+                        badRigLayerObjs.Add(comp.gameObject);
+                    }
+                }
+                CheckLayer1(ctrl.gpuSnowVolumeRenderer);
+                CheckLayer1(ctrl.parallaxSnowShellsRenderer);
+                CheckLayer1(ctrl.driftingSnowRenderer);
+                CheckLayer1(ctrl.volumetricSnowFogRenderer);
+                CheckLayer1(ctrl.footSnowPuffParticles);
+                CheckLayer1(ctrl.heroSnowflakeParticles);
+                if (ctrl.deepSnowBlanketRenderers != null)
+                {
+                    for (int di = 0; di < ctrl.deepSnowBlanketRenderers.Length; di++)
+                    {
+                        CheckLayer1(ctrl.deepSnowBlanketRenderers[di]);
+                    }
+                }
+
+                if (badRigLayerObjs.Count > 0)
+                {
+                    List<GameObject> capturedBad = badRigLayerObjs;
                     _checks.Add(new CheckItem
                     {
-                        Title = "雪效渲染器分层保护 (Layer 1)",
+                        Title = "雪效渲染器分层 (Layer 1)",
                         Status = VRCSnowEditorUI.StatusKind.Warning,
-                        Detail = "部分雪效网格或脚步扬雪粒子不在 Layer 1 (TransparentFX)，可能被顶视深度相机误扫导致自遮挡。",
-                        FixButtonLabel = "一键修正分层",
+                        Detail = $"有 {badRigLayerObjs.Count} 个雪效网格、深雪毯或雪粉粒子不在 Layer 1 (TransparentFX)，可能被防雪深度相机误扫导致自遮挡。",
+                        FixButtonLabel = "修正分层",
                         FixAction = () =>
                         {
-                            GameObject[] targets =
+                            for (int k = 0; k < capturedBad.Count; k++)
                             {
-                                ctrl.gpuSnowVolumeRenderer != null ? ctrl.gpuSnowVolumeRenderer.gameObject : null,
-                                ctrl.parallaxSnowShellsRenderer != null ? ctrl.parallaxSnowShellsRenderer.gameObject : null,
-                                ctrl.driftingSnowRenderer != null ? ctrl.driftingSnowRenderer.gameObject : null,
-                                ctrl.volumetricSnowFogRenderer != null ? ctrl.volumetricSnowFogRenderer.gameObject : null,
-                                ctrl.footSnowPuffParticles != null ? ctrl.footSnowPuffParticles.gameObject : null
-                            };
-                            for (int k = 0; k < targets.Length; k++)
-                            {
-                                GameObject go = targets[k];
+                                GameObject go = capturedBad[k];
                                 if (go == null) continue;
                                 Undo.RecordObject(go, "VRCSnow Fix Layer");
                                 go.layer = 1;
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(go);
-                                EditorSceneManager.MarkSceneDirty(go.scene);
+                                if (go.scene.IsValid()) EditorSceneManager.MarkSceneDirty(go.scene);
                             }
+                            VRCSnowSceneViewPreview.MarkDirty();
+                            SceneView.RepaintAll();
                             RunScan();
                         }
                     });
@@ -238,9 +317,9 @@ namespace VRCSnow.Editor
                 {
                     _checks.Add(new CheckItem
                     {
-                        Title = "雪效渲染器分层保护 (Layer 1)",
+                        Title = "雪效渲染器分层 (Layer 1)",
                         Status = VRCSnowEditorUI.StatusKind.Ok,
-                        Detail = "全部空中雪效与雾效均已处于 Layer 1 (TransparentFX)，不会误遮挡屋顶深度图。"
+                        Detail = "空中雪效、雪雾、雪粉粒子与深雪毯均处于 Layer 1 (TransparentFX)，不会误遮挡屋顶深度图。"
                     });
                 }
 
@@ -296,15 +375,17 @@ namespace VRCSnow.Editor
                         Terrain captured = ter;
                         _checks.Add(new CheckItem
                         {
-                            Title = "地形 Draw Instanced 兼容性",
+                            Title = "地形 Draw Instanced 兼容",
                             Status = VRCSnowEditorUI.StatusKind.Warning,
                             Detail = "地形 " + ter.name + " 开启了 Draw Instanced，LitSnowTerrain 需要关闭该选项以正确渲染积雪与脚印。",
-                            FixButtonLabel = "一键关闭 Instanced",
+                            FixButtonLabel = "关闭 Instanced",
                             FixAction = () =>
                             {
                                 Undo.RecordObject(captured, "Disable Terrain Draw Instanced");
                                 captured.drawInstanced = false;
                                 EditorSceneManager.MarkSceneDirty(captured.gameObject.scene);
+                                VRCSnowSceneViewPreview.MarkDirty();
+                                SceneView.RepaintAll();
                                 RunScan();
                             }
                         });
@@ -313,24 +394,24 @@ namespace VRCSnow.Editor
                     {
                         _checks.Add(new CheckItem
                         {
-                            Title = "地形图层数超限 (>4 层)",
+                            Title = "地形图层数 (>4 层)",
                             Status = VRCSnowEditorUI.StatusKind.Warning,
-                            Detail = "地形 " + ter.name + " 使用了 " + ter.terrainData.terrainLayers.Length + " 个图层；LitSnowTerrain 针对前 4 层优化，第 5 层起会由 AddPass 绘制且不含动态雪层。"
+                            Detail = "地形 " + ter.name + " 有 " + ter.terrainData.terrainLayers.Length + " 层贴图：前 4 层支持积雪与脚印，第 5 层起保持原样。"
                         });
                     }
                 }
 
-                // 7. Unsealed transparent glass roofs / skylights check (v1.1.0, matching RainSystem-XinYu v1.4.1)
+                // 7. Unsealed transparent glass roofs / skylights check
                 List<MeshRenderer> unsealedRoofs = VRCSnowQuickSetupDrawer.FindUnsealedTransparentRoofs();
                 if (unsealedRoofs.Count > 0)
                 {
                     List<MeshRenderer> capturedRoofs = unsealedRoofs;
                     _checks.Add(new CheckItem
                     {
-                        Title = "透明玻璃屋顶 / 天窗防漏雪检查",
+                        Title = "透明玻璃屋顶 / 天窗封顶",
                         Status = VRCSnowEditorUI.StatusKind.Warning,
-                        Detail = $"检测到 {unsealedRoofs.Count} 个未封顶的透明屋顶/天窗（如 {unsealedRoofs[0].gameObject.name}），透明材质默认不写入屋顶深度图会导致室内漏雪。",
-                        FixButtonLabel = "一键 1:1 封顶",
+                        Detail = $"检测到 {unsealedRoofs.Count} 个未封顶的透明屋顶/天窗（如 {unsealedRoofs[0].gameObject.name}），透明材质不写入防雪深度图会导致室内漏雪。",
+                        FixButtonLabel = "生成 1:1 封顶",
                         FixAction = () =>
                         {
                             VRCSnowQuickSetupDrawer.ApplyGlassRoofBlockerToTargets(capturedRoofs);
@@ -339,15 +420,21 @@ namespace VRCSnow.Editor
                     });
                 }
 
-                // 8. SnowAccumOverlay layer protection check (must stay on Layer 1 so overlays never self-occlude!)
+                // 8. SnowAccumOverlay layer protection check (scan ALL material slots, must stay on Layer 1)
                 List<GameObject> badOverlays = new List<GameObject>();
                 foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>(true))
                 {
-                    if (r == null || !r.gameObject.scene.IsValid()) continue;
-                    Material m = r.sharedMaterial;
-                    if (m != null && m.shader != null && m.shader.name == VRCSnowQuickSetupDrawer.OverlayShaderName && r.gameObject.layer != 1)
+                    if (r == null || !r.gameObject.scene.IsValid() || r.gameObject.layer == 1) continue;
+                    Material[] smats = r.sharedMaterials;
+                    if (smats == null) continue;
+                    for (int smi = 0; smi < smats.Length; smi++)
                     {
-                        badOverlays.Add(r.gameObject);
+                        Material m = smats[smi];
+                        if (m != null && m.shader != null && m.shader.name == VRCSnowQuickSetupDrawer.OverlayShaderName)
+                        {
+                            badOverlays.Add(r.gameObject);
+                            break;
+                        }
                     }
                 }
                 if (badOverlays.Count > 0)
@@ -355,10 +442,10 @@ namespace VRCSnow.Editor
                     List<GameObject> capturedOvs = badOverlays;
                     _checks.Add(new CheckItem
                     {
-                        Title = "积雪叠加层分层保护 (Layer 1)",
+                        Title = "积雪叠加层分层 (Layer 1)",
                         Status = VRCSnowEditorUI.StatusKind.Warning,
-                        Detail = $"检测到 {badOverlays.Count} 个 SnowAccumOverlay 叠加层不在 Layer 1 (TransparentFX)，可能被防漏雪深度相机自遮挡。",
-                        FixButtonLabel = "一键修正叠加层",
+                        Detail = $"有 {badOverlays.Count} 个积雪叠加层不在 Layer 1 (TransparentFX)，可能被防雪深度相机自遮挡。",
+                        FixButtonLabel = "修正叠加层",
                         FixAction = () =>
                         {
                             for (int k = 0; k < capturedOvs.Count; k++)
@@ -370,78 +457,112 @@ namespace VRCSnow.Editor
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(go);
                                 EditorSceneManager.MarkSceneDirty(go.scene);
                             }
+                            VRCSnowSceneViewPreview.MarkDirty();
+                            SceneView.RepaintAll();
                             RunScan();
                         }
                     });
                 }
 
-                // 9. GrabPass Water / FrostedWindow / Icicle DX12 Crash & Fog LightProbe Flicker Protection (v1.2.1)
+                // 9. GrabPass / ZWrite-Transparent / CullingMask / FarClip / Fog LightProbe Protection
                 Camera occCam = ctrl.occlusionDepthCamera;
-                int occMask = occCam != null
-                    ? occCam.cullingMask
-                    : ~((1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 9) | (1 << 10) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19));
-                bool occIncludesWaterOrFX = occCam != null && ((occCam.cullingMask & ((1 << 1) | (1 << 4))) != 0);
+                int realOccMask = occCam != null ? occCam.cullingMask : ~VRCSnowQuickSetupDrawer.ExcludedOcclusionLayers;
+                bool occMissingLayer2 = occCam != null && ((occCam.cullingMask & (1 << 2)) == 0);
+                bool occIncludesExcluded = occCam != null && ((occCam.cullingMask & VRCSnowQuickSetupDrawer.ExcludedOcclusionLayers) != 0);
+                float minFar = Mathf.Max(200f, ctrl.occlusionCameraHeight + 120f) - 0.5f;
+                bool occFarTooShort = occCam != null && occCam.farClipPlane < minFar;
                 bool fogUsesProbes = ctrl.volumetricSnowFogRenderer != null && ctrl.volumetricSnowFogRenderer.lightProbeUsage != LightProbeUsage.Off;
 
                 List<GameObject> grabConflictObjs = new List<GameObject>();
-                foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                List<GameObject> layer2ColliderGrabObjs = new List<GameObject>();
+                foreach (Renderer r in UnityEngine.Object.FindObjectsOfType<Renderer>(true))
                 {
-                    if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || !r.gameObject.scene.IsValid()) continue;
+                    if (r == null || !r.gameObject.scene.IsValid() || r.hideFlags != HideFlags.None) continue;
                     int ly = r.gameObject.layer;
-                    if ((occMask & (1 << ly)) == 0) continue;
+                    if ((realOccMask & (1 << ly)) == 0) continue;
                     Material[] mats = r.sharedMaterials;
                     if (mats == null) continue;
+                    bool conflict = false;
                     for (int mi = 0; mi < mats.Length; mi++)
                     {
                         Material m = mats[mi];
                         if (m == null || m.shader == null) continue;
                         if (ShaderUsesGrabPass(m.shader))
                         {
-                            grabConflictObjs.Add(r.gameObject);
+                            conflict = true;
                             break;
                         }
+                        if (m.renderQueue >= 2501 && m.HasProperty("_ZWrite") && m.GetFloat("_ZWrite") >= 0.5f)
+                        {
+                            conflict = true;
+                            break;
+                        }
+                    }
+                    if (!conflict) continue;
+                    if (ly == 2 && r.GetComponent<Collider>() != null)
+                    {
+                        layer2ColliderGrabObjs.Add(r.gameObject);
+                    }
+                    else
+                    {
+                        grabConflictObjs.Add(r.gameObject);
                     }
                 }
 
                 bool isDX12 = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Direct3D12;
-                if (occIncludesWaterOrFX || grabConflictObjs.Count > 0 || fogUsesProbes)
+                if (occMissingLayer2 || occIncludesExcluded || occFarTooShort || grabConflictObjs.Count > 0 || layer2ColliderGrabObjs.Count > 0 || fogUsesProbes)
                 {
                     List<string> reasons = new List<string>();
                     if (grabConflictObjs.Count > 0)
                     {
-                        reasons.Add($"检测到 {grabConflictObjs.Count} 个含 GrabPass 抓屏材质的物体（如 {grabConflictObjs[0].name}，含第三方水体/折射玻璃或位于 Default 层的结冰窗/冰凌）处于防漏雪相机可见层，Play Mode / DX12 下可能触发 RenderTexture.Create failed 或设备移除闪退");
+                        reasons.Add($"有 {grabConflictObjs.Count} 个抓屏或写深度的透明材质物体（如 {grabConflictObjs[0].name}）在防雪相机可见层，运行态可能触发渲染报错或闪退");
                     }
-                    if (occIncludesWaterOrFX)
+                    if (layer2ColliderGrabObjs.Count > 0)
                     {
-                        reasons.Add("旧版防漏雪相机尚未排除 Layer 4 (Water) / Layer 1 (TransparentFX)");
+                        reasons.Add($"另有 {layer2ColliderGrabObjs.Count} 个位于 Layer 2 且带 Collider 的抓屏物体（如 {layer2ColliderGrabObjs[0].name}），为避免破坏射线忽略未自动改层，建议确认是否拆出纯渲染子物体到 Layer 1/4");
+                    }
+                    if (occMissingLayer2)
+                    {
+                        reasons.Add("防雪深度相机未包含 Layer 2 (Ignore Raycast)");
+                    }
+                    if (occIncludesExcluded)
+                    {
+                        reasons.Add("防雪深度相机未排除水体/特效/玩家图层");
+                    }
+                    if (occFarTooShort)
+                    {
+                        reasons.Add($"防雪深度相机远裁面不足 ({occCam.farClipPlane:F0}m < {minFar:F0}m)");
                     }
                     if (fogUsesProbes)
                     {
-                        reasons.Add("旧版 VolumetricSnowFogVolume 仍开启了 Light Probes，在 Bakery 多探针世界可能引发单点探针串色");
+                        reasons.Add("体积雪雾仍开启了 Light Probes，在多探针世界可能出现探针串色");
                     }
 
+                    bool hasAutoFix = occMissingLayer2 || occIncludesExcluded || occFarTooShort || grabConflictObjs.Count > 0 || fogUsesProbes;
                     List<GameObject> capturedGrab = grabConflictObjs;
                     Camera capturedOccCam = occCam;
                     Renderer capturedFogR = ctrl.volumetricSnowFogRenderer;
+                    VRCSnowWeatherController capturedCtrl9 = ctrl;
                     _checks.Add(new CheckItem
                     {
-                        Title = "抓屏水体 / 折射窗冰 / DX12 与光探针防护",
+                        Title = "抓屏材质 / 图层隔离与光探针",
                         Status = VRCSnowEditorUI.StatusKind.Warning,
-                        Detail = string.Join("；", reasons) + "。编辑态已自动走 Hidden/VRCSnow/OccDepthOnly 纯深度替换，点右侧一键完成运行态安全隔离。",
-                        FixButtonLabel = "一键隔离与修复",
-                        FixAction = () =>
+                        Detail = string.Join("；", reasons) + (hasAutoFix ? "。点右侧按钮自动隔离并修复。" : "。"),
+                        FixButtonLabel = hasAutoFix ? "隔离与修复" : null,
+                        FixAction = hasAutoFix ? (Action)(() =>
                         {
                             Undo.IncrementCurrentGroup();
                             int grp = Undo.GetCurrentGroup();
                             Undo.SetCurrentGroupName("VRCSnow Isolate GrabPass & Fix DX12/Probe Safety");
                             if (capturedOccCam != null)
                             {
-                                Undo.RecordObject(capturedOccCam, "Exclude Water/FX from OverheadOcclusionCamera");
-                                capturedOccCam.cullingMask &= ~((1 << 1) | (1 << 4) | (1 << 14));
+                                Undo.RecordObject(capturedOccCam, "Repair OverheadOcclusionCamera Mask & FarClip");
+                                capturedOccCam.cullingMask = (capturedOccCam.cullingMask | (1 << 2)) & ~VRCSnowQuickSetupDrawer.ExcludedOcclusionLayers;
                                 capturedOccCam.clearFlags = CameraClearFlags.Depth;
+                                capturedOccCam.farClipPlane = Mathf.Max(200f, capturedCtrl9.occlusionCameraHeight + 120f);
                                 EditorUtility.SetDirty(capturedOccCam);
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(capturedOccCam);
-                                EditorSceneManager.MarkSceneDirty(capturedOccCam.gameObject.scene);
+                                if (capturedOccCam.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(capturedOccCam.gameObject.scene);
                             }
                             if (capturedFogR != null && capturedFogR.lightProbeUsage != LightProbeUsage.Off)
                             {
@@ -449,36 +570,36 @@ namespace VRCSnow.Editor
                                 capturedFogR.lightProbeUsage = LightProbeUsage.Off;
                                 EditorUtility.SetDirty(capturedFogR);
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(capturedFogR);
-                                EditorSceneManager.MarkSceneDirty(capturedFogR.gameObject.scene);
+                                if (capturedFogR.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(capturedFogR.gameObject.scene);
                             }
                             for (int gi = 0; gi < capturedGrab.Count; gi++)
                             {
                                 GameObject go = capturedGrab[gi];
                                 if (go == null || go.layer == 4 || go.layer == 1) continue;
                                 string lowerName = go.name.ToLowerInvariant();
-                                bool looksLikeWater = lowerName.Contains("water") || lowerName.Contains("lake") || lowerName.Contains("pool") || lowerName.Contains("river") || lowerName.Contains("sea") || lowerName.Contains("水") || lowerName.Contains("湖");
+                                bool looksLikeWater = lowerName.Contains("water") || lowerName.Contains("lake") || lowerName.Contains("pool") || lowerName.Contains("river") || lowerName.Contains("sea") || lowerName.Contains("水") || lowerName.Contains("湖") || lowerName.Contains("池") || lowerName.Contains("河") || lowerName.Contains("海");
                                 Undo.RecordObject(go, "Move GrabPass Object to Safe Layer");
                                 go.layer = looksLikeWater ? 4 : 1;
                                 EditorUtility.SetDirty(go);
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(go);
-                                EditorSceneManager.MarkSceneDirty(go.scene);
+                                if (go.scene.IsValid()) EditorSceneManager.MarkSceneDirty(go.scene);
                             }
                             Undo.CollapseUndoOperations(grp);
                             VRCSnowSceneViewPreview.MarkDirty();
                             SceneView.RepaintAll();
                             RunScan();
-                        }
+                        }) : null
                     });
                 }
                 else
                 {
                     _checks.Add(new CheckItem
                     {
-                        Title = "抓屏水体 / 折射窗冰 / DX12 与光探针防护",
+                        Title = "抓屏材质 / 图层隔离与光探针",
                         Status = VRCSnowEditorUI.StatusKind.Ok,
                         Detail = isDX12
-                            ? "当前为 DX12 编辑器：OccDepthOnly 纯深度替换、Water 层排除与体积雪雾 LightProbes=Off 均已就绪，未发现 GrabPass 冲突（提示：VRChat PCVR 实机运行在 DX11）。"
-                            : "防漏雪相机已排除 Water / TransparentFX 层，体积雪雾 LightProbes=Off，未发现 GrabPass 抓屏冲突。"
+                            ? "防雪相机图层、远裁面与体积雪雾 LightProbes=Off 均正常，未发现抓屏冲突（当前为 DX12 编辑器，VRChat PCVR 实机运行在 DX11）。"
+                            : "防雪相机图层、远裁面与体积雪雾 LightProbes=Off 均正常，未发现抓屏冲突。"
                     });
                 }
             }
@@ -489,11 +610,12 @@ namespace VRCSnow.Editor
             if (!_hasScanned) RunScan();
 
             EditorGUILayout.BeginHorizontal();
-            GUILayout.Label("VRChat 世界雪景上线体检", EditorStyles.boldLabel);
+            GUILayout.Label("场景检查", EditorStyles.boldLabel);
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("重新扫描", EditorStyles.miniButton, GUILayout.Width(72f)))
             {
                 RunScan();
+                GUIUtility.ExitGUI();
             }
             EditorGUILayout.EndHorizontal();
 
@@ -510,7 +632,7 @@ namespace VRCSnow.Editor
                 GUILayout.FlexibleSpace();
                 if (!string.IsNullOrEmpty(item.FixButtonLabel) && item.FixAction != null)
                 {
-                    if (GUILayout.Button(item.FixButtonLabel, EditorStyles.miniButton, GUILayout.Width(138f)))
+                    if (GUILayout.Button(item.FixButtonLabel, EditorStyles.miniButton, GUILayout.Width(120f)))
                     {
                         item.FixAction();
                         GUIUtility.ExitGUI();
@@ -522,31 +644,38 @@ namespace VRCSnow.Editor
             }
 
             VRCSnowEditorUI.DrawDivider();
-            EditorGUILayout.LabelField("灰盒调试场景与发行包工具", EditorStyles.boldLabel);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("一键打开灰盒测试场景", GUILayout.Height(26f)))
+            EditorGUILayout.LabelField("测试场景与导出", EditorStyles.boldLabel);
+            using (new EditorGUI.DisabledScope(Application.isPlaying))
             {
-                VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
-            }
-            if (GUILayout.Button("重建灰盒测试场景", GUILayout.Height(26f)))
-            {
-                VRCSnowTestSceneBuilder.RebuildTestSceneMenu();
-            }
-            EditorGUILayout.EndHorizontal();
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("打开测试场景", GUILayout.Height(26f)))
+                {
+                    VRCSnowTestSceneBuilder.OpenOrCreateTestScene(false);
+                    GUIUtility.ExitGUI();
+                }
+                if (GUILayout.Button("重建测试场景", GUILayout.Height(26f)))
+                {
+                    VRCSnowTestSceneBuilder.RebuildTestSceneMenu();
+                    GUIUtility.ExitGUI();
+                }
+                EditorGUILayout.EndHorizontal();
 
-            EditorGUILayout.Space(3f);
-            _includeDemoSceneInExport = EditorGUILayout.ToggleLeft("导出 .unitypackage 时包含灰盒测试场景 (Demo/)", _includeDemoSceneInExport);
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("一键重建核心网格与预制体", GUILayout.Height(26f)))
-            {
-                VRCSnowAssetBuilder.BuildAllCoreAssets(true);
-                RunScan();
+                EditorGUILayout.Space(3f);
+                _includeDemoSceneInExport = EditorGUILayout.ToggleLeft("导出时包含测试场景 (Demo/)", _includeDemoSceneInExport);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("重建核心资产", GUILayout.Height(26f)))
+                {
+                    VRCSnowAssetBuilder.BuildAllCoreAssets(true);
+                    RunScan();
+                    GUIUtility.ExitGUI();
+                }
+                if (GUILayout.Button("导出 .unitypackage", GUILayout.Height(26f)))
+                {
+                    ExportCleanPackage(_includeDemoSceneInExport);
+                    GUIUtility.ExitGUI();
+                }
+                EditorGUILayout.EndHorizontal();
             }
-            if (GUILayout.Button("导出纯净 .unitypackage", GUILayout.Height(26f)))
-            {
-                ExportCleanPackage(_includeDemoSceneInExport);
-            }
-            EditorGUILayout.EndHorizontal();
         }
 
         private static bool IsExcludedFromReleasePackage(string assetPath, bool includeDemo)
@@ -631,10 +760,7 @@ namespace VRCSnow.Editor
         [MenuItem("Tools/VRCSnow/世界体检与导出", false, 20)]
         public static void OpenWindow()
         {
-            VRCSnowWorldValidatorWindow w = GetWindow<VRCSnowWorldValidatorWindow>("VRCSnow 世界体检");
-            w.minSize = new Vector2(460f, 380f);
-            w._drawer.RunScan();
-            w.Show();
+            VRCSnowControlPanelWindow.OpenTab(3, true);
         }
 
         private void OnGUI()

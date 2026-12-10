@@ -20,7 +20,7 @@ namespace VRCSnow.Editor
     /// </summary>
     public static class VRCSnowAssetBuilder
     {
-        public const string ReleaseVersion = "v1.2.4";
+        public const string ReleaseVersion = "v1.2.5";
         public const string RootDir = "Assets/VRCSnowSystem";
         public const string TexDir = RootDir + "/Textures";
         public const string MatDir = RootDir + "/Materials";

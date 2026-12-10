@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.4 — VRChat PCVR 世界快速接入指南
+# VRCSnowSystem v1.2.5 — VRChat PCVR 世界快速接入指南
 
 面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11 / DX12 编辑器兼容）** 的实时降雪、积雪、1 米深雪、交互脚印、结冰窗、屋檐冰凌与实时路灯/VRCLV 光雾系统（无外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu) 命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
 

@@ -3804,8 +3804,10 @@ namespace VRCSnow.Editor
             ovMr.sharedMaterials = slots;
             ovMr.enabled = true;
             ovMr.shadowCastingMode = ShadowCastingMode.Off;
-            // Enable shadow receiving so overlaid snow receives BOTH Pass-1 directional shadows & Pass-2 point/spot shadows!
+            // Enable shadow receiving so overlaid snow receives BOTH Pass-1 directional shadows & Pass-3 point/spot shadows!
             ovMr.receiveShadows = true;
+            // Prevent baked Umbra Occlusion Culling from spuriously culling non-static overlay children against their own static parent!
+            ovMr.allowOcclusionWhenDynamic = false;
             ovMr.lightProbeUsage = srcMr.lightProbeUsage;
             ovMr.reflectionProbeUsage = srcMr.reflectionProbeUsage;
             ovMr.probeAnchor = srcMr.probeAnchor;

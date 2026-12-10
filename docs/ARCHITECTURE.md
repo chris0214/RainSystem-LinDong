@@ -1,4 +1,4 @@
-# VRCSnowSystem v1.2.4 Technical Architecture & Developer Reference
+# VRCSnowSystem v1.2.5 Technical Architecture & Developer Reference
 
 ## 1. Global Shader Uniform Contract (`_UdonVRCSnow_*`)
 

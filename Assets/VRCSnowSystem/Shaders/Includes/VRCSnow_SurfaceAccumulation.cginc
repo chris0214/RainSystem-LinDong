@@ -257,7 +257,7 @@ inline float VRCSnow_EvalChermainMarginal(float slopeCoord, float lodV, float4 c
     return dot((float4)marg, chWeights) * 2.6;
 }
 
-inline half3 VRCSnow_EvalChermainGlintBRDF(
+inline half3 VRCSnow_EvalChermainGlintBRDFEx(
     float3 worldPos,
     float3 worldT,
     float3 worldB,
@@ -267,7 +267,8 @@ inline half3 VRCSnow_EvalChermainGlintBRDF(
     float density,
     float threshold,
     float intensity,
-    float worldFootprint)
+    float worldFootprint,
+    float dynamicVertexLights)
 {
     float globalGlimmer = VRCSnow_GetGlimmerScale(1.0);
     float effInt = intensity * globalGlimmer;
@@ -328,9 +329,13 @@ inline half3 VRCSnow_EvalChermainGlintBRDF(
             }
         }
 
-        // 4-Point-Light warm streetlamp & campfire ice-crystal glints (strictly guarded by VERTEXLIGHT_ON + zero-distance NaN guard!)
+        // 4-Point-Light warm streetlamp & campfire ice-crystal glints
+        // Supports both fragment-stage VERTEXLIGHT_ON (Surface shaders) and vertex-forwarded dynamicVertexLights (Overlay ForwardBase)!
         #if defined(VERTEXLIGHT_ON)
         if (VRCSnow_GetQualityTier() < 1.5)
+        #else
+        [branch] if (dynamicVertexLights > 0.5 && VRCSnow_GetQualityTier() < 1.5)
+        #endif
         {
             float4 dx = unity_4LightPosX0 - worldPos.x;
             float4 dy = unity_4LightPosY0 - worldPos.y;
@@ -361,11 +366,27 @@ inline half3 VRCSnow_EvalChermainGlintBRDF(
                 }
             }
         }
-        #endif
     #endif
 
     float viewFade = 0.35 + 0.65 * saturate(dot(worldN, V) * 0.65 + 0.35);
     return min(sparkleCol * (effInt * viewFade), half3(1.35, 1.45, 1.65));
+}
+
+inline half3 VRCSnow_EvalChermainGlintBRDF(
+    float3 worldPos,
+    float3 worldT,
+    float3 worldB,
+    float3 worldN,
+    float3 V,
+    float sparkleSeed,
+    float density,
+    float threshold,
+    float intensity,
+    float worldFootprint)
+{
+    return VRCSnow_EvalChermainGlintBRDFEx(
+        worldPos, worldT, worldB, worldN, V,
+        sparkleSeed, density, threshold, intensity, worldFootprint, 0.0);
 }
 
 inline void VRCSnow_ApplyWorldSnow(

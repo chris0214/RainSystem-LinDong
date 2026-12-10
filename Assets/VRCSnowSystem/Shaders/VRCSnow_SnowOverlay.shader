@@ -103,16 +103,16 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
-        // Shared Pass-1 & Pass-2 micro anti-Z-fight clearance + optional smooth-mesh pillow loft.
+        // Shared Pass-1, Pass-2 & Pass-3 micro anti-Z-fight clearance + optional smooth-mesh pillow loft.
         // Default _SnowLoftHeight = 0.0 keeps hard-edged architectural cubes/railings/steps flush (ZERO floating wafers!),
-        // relying on Offset -2, -2 + 0.4mm normal-independent clearance to stop DX12 Z-fighting cleanly!
+        // relying on Offset (-2,-3 for Pass 1/3; -1,-1 for Pass 2 DepthSeal) + 0.4mm clearance to stop DX12 Z-fighting cleanly!
         inline float3 VRCSnow_ApplyOverlayPillowLoft(float3 wp, float2 uv, float3 wN, float accumVal, float covVal, float thickVal)
         {
             if (accumVal <= 0.002 || covVal <= 0.002 || _SnowCoverage <= 0.002 || _OverlayOpacity <= 0.002) return wp;
             float baseUp = smoothstep(0.08, 0.35, wN.y);
             if (baseUp <= 0.002) return wp;
             float3 lifted = wp;
-            // Microscopic 0.4mm clearance + Offset -2,-2 kills DX12 Z-fighting with zero visible detachment on hard cube corners
+            // Microscopic 0.4mm clearance + layered depth offsets kills DX12 Z-fighting with zero visible detachment on hard cube corners
             lifted.y += 0.0004 * saturate(accumVal * 3.0) * baseUp;
             float upW = smoothstep(0.22, 0.62, wN.y);
             if (_SnowLoftHeight > 1e-4 && upW > 0.005)
@@ -149,6 +149,8 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
         ENDCG
 
         // Pass 1: Non-destructive ForwardBase Powder Snow Overlay (preserves lilToon / Poiyomi / custom shaders!)
+        // Uses Offset -2, -3 (strictly closer than Pass 2's DepthSeal -1, -1) so Pass 1 can NEVER be Z-rejected by Pass 2
+        // under any DX12 / Graphics Jobs / multi-pass execution order.
         Pass
         {
             Name "SnowOverlayForwardBase"
@@ -156,7 +158,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
             ZTest LEqual
-            Offset -2, -2
+            Offset -2, -3
             Cull [_Cull]
 
             CGPROGRAM
@@ -164,7 +166,6 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             #pragma fragment fragBase
             #pragma target 3.5
             #pragma multi_compile_fwdbase
-            #pragma multi_compile_fragment _ VERTEXLIGHT_ON
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
 
@@ -175,7 +176,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             {
                 float4 pos      : SV_POSITION;
                 float2 uv       : TEXCOORD0;
-                float3 worldPos : TEXCOORD1;
+                float4 worldPos : TEXCOORD1; // xyz = worldPos, w = VERTEXLIGHT_ON flag (forwarded from standard multi_compile_fwdbase vertex stage)
                 float3 worldN   : TEXCOORD2;
                 float3 worldT   : TEXCOORD3;
                 float3 worldB   : TEXCOORD4;
@@ -205,7 +206,11 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
 
                 o.pos = UnityWorldToClipPos(dispWp);
                 o.uv = v.uv;
-                o.worldPos = wp;
+                #if defined(VERTEXLIGHT_ON)
+                    o.worldPos = float4(wp, 1.0);
+                #else
+                    o.worldPos = float4(wp, 0.0);
+                #endif
                 o.worldN = wN;
                 o.worldT = wT;
                 o.worldB = wB;
@@ -235,13 +240,15 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float3 wp = i.worldPos.xyz;
+                float hasVertexLights = i.worldPos.w;
                 // Precompute screen-space derivatives & ForwardBase shadow attenuation BEFORE ANY divergent returns (clean DX11/DX12/VR quad gradients!)
-                float3 dwpX = ddx(i.worldPos);
-                float3 dwpY = ddy(i.worldPos);
+                float3 dwpX = ddx(wp);
+                float3 dwpY = ddy(wp);
                 float2 duvX = ddx(i.uv);
                 float2 duvY = ddy(i.uv);
                 float worldFootprint = max(length(dwpX), length(dwpY));
-                UNITY_LIGHT_ATTENUATION(dirShadowAtten, i, i.worldPos);
+                UNITY_LIGHT_ATTENUATION(dirShadowAtten, i, wp);
 
                 float accum = VRCSnow_GetAccumulation(_FallbackSnow);
                 float globalCov = VRCSnow_GetGlobalCoverage(1.0);
@@ -270,13 +277,13 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                 triW *= triW;
                 triW /= max(dot(triW, float3(1.0, 1.0, 1.0)), 1e-4);
 
-                half4 macroDriftSample = VRCSnow_SampleMaskTriplanar(i.worldPos + float3(11.3, 4.7, 7.1), triW, _SnowScale * 0.46, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
-                half4 maskSample       = VRCSnow_SampleMaskTriplanar(i.worldPos, triW, _SnowScale, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
-                half4 fineBreakSample  = VRCSnow_SampleMaskTriplanar(i.worldPos + float3(3.7, 1.9, 5.3), triW, _SnowScale * 3.1, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
+                half4 macroDriftSample = VRCSnow_SampleMaskTriplanar(wp + float3(11.3, 4.7, 7.1), triW, _SnowScale * 0.46, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
+                half4 maskSample       = VRCSnow_SampleMaskTriplanar(wp, triW, _SnowScale, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
+                half4 fineBreakSample  = VRCSnow_SampleMaskTriplanar(wp + float3(3.7, 1.9, 5.3), triW, _SnowScale * 3.1, useTri, isLocalMode, i.uv, dwpX, dwpY, duvX, duvY);
 
                 // Roof + NoSnowBlocker + 3D MaskZone automatic snow clearance!
-                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCSnow_SampleBuildingRoofNormal(i.worldPos, geomN) : 1.0;
-                float boxExp  = VRCSnow_SampleCustomMaskBoxes(i.worldPos, (float)maskSample.r);
+                float roofExp = (_UseRoofOcclusion > 0.5) ? VRCSnow_SampleBuildingRoofNormal(wp, geomN) : 1.0;
+                float boxExp  = VRCSnow_SampleCustomMaskBoxes(wp, (float)maskSample.r);
                 float exposure = min(roofExp, boxExp);
                 if (exposure <= 0.002)
                 {
@@ -332,7 +339,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                     return half4(0.0, 0.0, 0.0, 0.0);
                 }
 
-                float3 toCam = _WorldSpaceCameraPos.xyz - i.worldPos;
+                float3 toCam = _WorldSpaceCameraPos.xyz - wp;
                 float viewDist = max(length(toCam), 1e-4);
                 float3 V = toCam / viewDist;
                 float microFade = 1.0 - smoothstep(5.5, 18.0, viewDist);
@@ -341,13 +348,13 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
 
                 float pillowH;
                 half3 pillowTS;
-                VRCSnow_EvalPillowBillow(i.worldPos, i.uv, T, B, isLocalMode, _SnowScale, viewDist, effMacroNormal, pillowH, pillowTS);
+                VRCSnow_EvalPillowBillow(wp, i.uv, T, B, isLocalMode, _SnowScale, viewDist, effMacroNormal, pillowH, pillowTS);
 
                 float moundHeight = smoothstep(0.12, 0.88, pillowH * 0.56 + macroDrift * 0.24 + medDrift * 0.12 + (float)maskSample.b * 0.08);
                 float snowThickness = saturate(smoothstep(0.06, 0.90, snowMask) * lerp(0.32, 1.0, thickNorm) * (0.34 + 0.66 * moundHeight) + fullCoverBlanket * slopeMask * thickNorm * accumExpGate * 0.42);
 
                 half3 snowNormTS = VRCSnow_SampleSnowNormalsTriplanar(
-                    i.worldPos, triW, _SnowScale * 2.1, _SnowScale * 14.5,
+                    wp, triW, _SnowScale * 2.1, _SnowScale * 14.5,
                     effMacroNormal, _PowderNormalScale * microFade, useTri, isLocalMode, i.uv,
                     dwpX, dwpY, duvX, duvY);
 
@@ -364,7 +371,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                 if (!isLocalMode && slopeFpFade > 0.005 && _FootprintStrength > 0.01 && snowMask > 0.02)
                 {
                     float2 fpSlopeXZ;
-                    VRCSnow_SampleFootprintTrail(i.worldPos, fpSlopeXZ, fpPit, fpRim);
+                    VRCSnow_SampleFootprintTrail(wp, fpSlopeXZ, fpPit, fpRim);
                     float deepDepth = VRCSnow_GetDeepSnowDepth(0.0);
                     float fpGain = saturate(_FootprintStrength * (0.48 + 0.68 * thickNorm + deepDepth * 0.35)) * slopeFpFade;
                     fpPit = saturate(fpPit * fpGain);
@@ -376,7 +383,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                         snowNormTS.x += (half)(dot(worldSlope, T) * snowMask * slopeAmp);
                         snowNormTS.y += (half)(dot(worldSlope, B) * snowMask * slopeAmp);
                         snowNormTS = normalize(snowNormTS);
-                        fpSelfShadow = VRCSnow_EvalFootprintSelfShadow(i.worldPos, Ldir, fpPit, fpRim);
+                        fpSelfShadow = VRCSnow_EvalFootprintSelfShadow(wp, Ldir, fpPit, fpRim);
                         float thinScuff = saturate(1.0 - accum * 1.25) * 0.35;
                         snowMask *= (1.0 - fpPit * thinScuff);
                     }
@@ -417,7 +424,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                 #else
                     rawSH = max(half3(0.0, 0.0, 0.0), (half3)UNITY_LIGHTMODEL_AMBIENT.rgb);
                 #endif
-                half3 vrclvAmb = (half3)VRCSnow_SampleSpatialVolumeRadianceOnly(i.worldPos);
+                half3 vrclvAmb = (half3)VRCSnow_SampleSpatialVolumeRadianceOnly(wp);
                 half3 baseAmb = (dot(vrclvAmb, half3(1.0, 1.0, 1.0)) > 0.002h)
                     ? lerp(rawSH, vrclvAmb * (half)(0.75 + 0.35 * normalSkyUp), 0.72h)
                     : rawSH;
@@ -430,7 +437,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                 float targetSmooth = lerp(_SnowSmoothness, 0.28, fpPit * 0.60);
                 float rough = clamp(1.0 - targetSmooth, 0.22, 0.96);
                 float3 R = reflect(-V, finalWorldN);
-                float3 boxR = VRCSnow_OverlayBoxProject(R, i.worldPos);
+                float3 boxR = VRCSnow_OverlayBoxProject(R, wp);
                 half4 envSamp = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, boxR, rough * (1.7 - 0.7 * rough) * 6.0);
                 half3 envCol = min(DecodeHDR(envSamp, unity_SpecCube0_HDR), half3(1.5, 1.5, 1.5));
                 float fresnel = (0.014 + 0.14 * pow(1.0 - nv, 4.0) * targetSmooth) * saturate(moundHeight * 0.5 + 0.5);
@@ -445,12 +452,13 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                     directSpec = _LightColor0.rgb * (half)(pow(saturate(dot(finalWorldN, H)), specPow) * ndl * dirShadowAtten * (0.08 + 0.32 * targetSmooth));
                 }
 
+                // Per-pixel 4-point-light evaluation gated cleanly by vertex-stage VERTEXLIGHT_ON (zero duplicate fragment pragma / PSO churn!)
                 half3 pointLightCol = half3(0.0, 0.0, 0.0);
-                #if defined(VERTEXLIGHT_ON)
+                [branch] if (hasVertexLights > 0.5)
                 {
-                    float4 toLX = unity_4LightPosX0 - i.worldPos.x;
-                    float4 toLY = unity_4LightPosY0 - i.worldPos.y;
-                    float4 toLZ = unity_4LightPosZ0 - i.worldPos.z;
+                    float4 toLX = unity_4LightPosX0 - wp.x;
+                    float4 toLY = unity_4LightPosY0 - wp.y;
+                    float4 toLZ = unity_4LightPosZ0 - wp.z;
                     float4 rawDistSq = toLX * toLX + toLY * toLY + toLZ * toLZ;
                     float4 distSq = max(0.05, rawDistSq);
                     float4 atten = 1.0 / (1.0 + distSq * unity_4LightAtten0);
@@ -465,7 +473,6 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                         }
                     }
                 }
-                #endif
 
                 // Subsurface ice-blue glow + Chermain (2020) needle-pinpoint crystal sparkle
                 float sssBoost = VRCSnow_GetSubsurfaceBoost(1.0);
@@ -477,9 +484,9 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
                 sssGlow = min(sssGlow, half3(0.095, 0.102, 0.115));
 
                 float sparkleVis = saturate(dirShadowAtten + saturate(dot(pointLightCol, half3(1.0, 1.0, 1.0))));
-                half3 sparkle = VRCSnow_EvalChermainGlintBRDF(
-                    i.worldPos, T, B, finalWorldN, V,
-                    (float)maskSample.a, _GlimmerDensity, _GlimmerThreshold, _GlimmerIntensity, worldFootprint) * (half)sparkleVis;
+                half3 sparkle = VRCSnow_EvalChermainGlintBRDFEx(
+                    wp, T, B, finalWorldN, V,
+                    (float)maskSample.a, _GlimmerDensity, _GlimmerThreshold, _GlimmerIntensity, worldFootprint, hasVertexLights) * (half)sparkleVis;
 
                 half3 snowLit = snowAlbedo * (directDiff + shAmbient + pointLightCol)
                               + directSpec
@@ -504,10 +511,9 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
         }
 
         // Pass 2: Ordered 4x4 Bayer Dithered Depth Seal (ColorMask 0, ZWrite On)
-        // Runs in Unity's opaque pass BEFORE ForwardAdd so the underlying base mesh's ForwardAdd pass is Z-rejected
-        // proportionally to snowAlpha: 0% sealed on bare ground, 100% sealed on solid snow (ZERO 2x blowout & ZERO buried
-        // texture bleed-through), and exact (1 - alpha) * Base_Add + alpha * Snow_Add energy conservation across feathered
-        // snow edges & _OverlayOpacity (zero hard binary cliff, works identically with MSAA On or Off!).
+        // Uses Offset -1, -1: strictly closer than underlying base mesh (0, 0) so base ForwardAdd is Z-rejected
+        // proportionally to snowAlpha (ZERO 2x blowout & ZERO buried texture bleed-through), while strictly behind
+        // Pass 1 & Pass 3 (Offset -2, -3) so Pass 2 can NEVER Z-reject ForwardBase or ForwardAdd on any GPU/DX12 order!
         Pass
         {
             Name "SnowOverlayDepthSeal"
@@ -515,7 +521,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
             ColorMask 0
             ZWrite On
             ZTest LEqual
-            Offset -2, -2
+            Offset -1, -1
             Cull [_Cull]
 
             CGPROGRAM
@@ -674,7 +680,7 @@ Shader "VRCSnow/Overlay/SnowAccumOverlay"
         }
 
         // Pass 3: Full Normal-Mapped & Shadowed ForwardAdd for real-time Pixel Point/Spot Lights (campfires, streetlamps)
-        // Uses Offset -2, -3 (1 ULP closer than Pass 2's DepthSeal -2, -2) so ForwardAdd always passes ZTest LEqual on solid snow!
+        // Uses Offset -2, -3 (strictly closer than Pass 2's DepthSeal -1, -1) so ForwardAdd always passes ZTest LEqual on solid snow!
         Pass
         {
             Name "SnowOverlayForwardAdd"

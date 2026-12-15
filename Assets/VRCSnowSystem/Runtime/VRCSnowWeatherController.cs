@@ -107,7 +107,7 @@ namespace VRCSnow
         public Material linkedSkyMaterial;
         [Tooltip("Optional directional sun/moon light reference for validator & future extensions.")]
         public Light directionalSkyLight;
-        [Tooltip("Enable only if your CloudSky shader explicitly uses _WeatherPrecip.y for snow.")]
+        [Tooltip("Drive mode only. Write snow to _WeatherPrecip.y. Follow mode reads the snow channel independently.")]
         public bool driveCloudSkySnowChannel = false;
 
         [Header("8. Multiplayer Network Sync & Local Quality Tier")]
@@ -187,6 +187,7 @@ namespace VRCSnow
         private int _idOccDepthTexelSize;
         private Material _cachedSkyCheckMat;
         private bool _skyIsFullCloudSky;
+        private bool _skyHasCoverage;
         private bool _skyIsCloudSkyLite;
         private bool _skyHasWind;
         private bool _skyHasSunColor;
@@ -247,6 +248,8 @@ namespace VRCSnow
             InitShaderPropertyIDs();
             _localPlayer = Networking.LocalPlayer;
             _baseOcclusionRefreshInterval = Mathf.Max(0.05f, occlusionRefreshInterval);
+            // Resolve followers before seeding particles, surface wetness and accumulated snow.
+            if (cloudSkySyncMode == 2) SyncCloudSkyAtmosphere();
 
             // Only Owner (or standalone Editor) initializes [UdonSynced] fields so late joiners never overwrite room weather
             if (Networking.LocalPlayer == null || Networking.IsOwner(gameObject))
@@ -320,7 +323,7 @@ namespace VRCSnow
             ConfigureOcclusionCameraInitial();
             ApplyQualityTierInternal();
             UpdateTrackingAndOcclusion(true);
-            SyncCloudSkyAtmosphere();
+            if (cloudSkySyncMode == 1) SyncCloudSkyAtmosphere();
             ApplyParticleRates();
             ApplyDeepSnowSceneObjects();
             UpdateFootprintTrail(0f);
@@ -365,6 +368,7 @@ namespace VRCSnow
             globalSnowThickness = Mathf.Clamp(_syncedSnowThickness, 0f, 4.0f);
             deepSnowDepthMeters = Mathf.Clamp(_syncedDeepSnowDepth, 0f, 1.0f);
             deepSnowWalkMode = Mathf.Clamp(_syncedDeepSnowWalkMode, 0, 1);
+            if (cloudSkySyncMode == 2) SyncCloudSkyAtmosphere();
 
             // Late-joiner snap: on the very first remote sync packet, match the room's current snow state immediately!
             if (!_hasInitialRemoteSync)
@@ -521,6 +525,7 @@ namespace VRCSnow
 
         private void ApplyQualityTierInternal()
         {
+            _fogParked = false;
             qualityTier = Mathf.Clamp(qualityTier, 0, 2);
 
             if (volumetricSnowFogRenderer != null)
@@ -545,8 +550,18 @@ namespace VRCSnow
             else occlusionRefreshInterval = Mathf.Max(_baseOcclusionRefreshInterval, 0.45f);
         }
 
+        // The SDK drains its unregister queue after dispatching Update. The last
+        // queued tick must not publish weather again after OnDisable cleared it.
+        private bool _weatherDisabled;
+
+        private void OnEnable()
+        {
+            _weatherDisabled = false;
+        }
+
         private void Update()
         {
+            if (_weatherDisabled) return;
             float dt = Time.deltaTime;
 
             // Frame-0 Race Fix: ONLY disable occlusionDepthCamera AFTER Time.frameCount advances past _captureRenderFrame!
@@ -566,9 +581,10 @@ namespace VRCSnow
             // 2. Smoothly advance snow intensity, surface accumulation & drift state machine
             _currentSnow = Mathf.MoveTowards(_currentSnow, Mathf.Clamp01(targetSnowIntensity), snowTransitionSpeed * dt);
             _currentDrift = Mathf.MoveTowards(_currentDrift, Mathf.Clamp01(targetDriftIntensity), snowTransitionSpeed * 0.85f * dt);
-            _currentWind = Vector3.Lerp(_currentWind, targetWindVelocity, Mathf.Clamp01(dt * 2.2f));
+            float followBlend = Mathf.Clamp01(dt * (cloudSkySyncMode == 2 ? 2.5f : 2.2f));
+            _currentWind = Vector3.Lerp(_currentWind, targetWindVelocity, followBlend);
             _currentTurbulence = Mathf.Lerp(_currentTurbulence, Mathf.Clamp(targetTurbulence, 0f, 6.0f), Mathf.Clamp01(dt * 2.2f));
-            _currentSkyTint = Color.Lerp(_currentSkyTint, targetSkyAmbientTint, Mathf.Clamp01(dt * 2.2f));
+            _currentSkyTint = Color.Lerp(_currentSkyTint, targetSkyAmbientTint, followBlend);
             _currentSubsurface = Mathf.Lerp(_currentSubsurface, Mathf.Clamp(targetSubsurfaceBoost, 0f, 6.0f), Mathf.Clamp01(dt * 2.2f));
             _currentSnowCoverage = Mathf.Lerp(_currentSnowCoverage, Mathf.Clamp(globalSnowCoverage, 0f, 4.0f), Mathf.Clamp01(dt * 2.6f));
             _currentSnowThickness = Mathf.Lerp(_currentSnowThickness, Mathf.Clamp(globalSnowThickness, 0f, 4.0f), Mathf.Clamp01(dt * 2.6f));
@@ -619,6 +635,72 @@ namespace VRCSnow
             return RenderSettings.skybox;
         }
 
+        private float ReadSkyIntensity(Material sky, bool full)
+        {
+            if (full)
+            {
+                // A zero snow channel stays dry even in a downpour.
+                return Mathf.Clamp01(sky.GetVector("_WeatherPrecip").y);
+            }
+            if (sky.HasProperty("_CloudSkyExplicitPrecip") && sky.GetFloat("_CloudSkyExplicitPrecip") > 0.5f)
+                return Mathf.Clamp01(sky.GetFloat("_CloudSkySnow"));
+            // Legacy Lite infers precipitation from coverage.
+            return Mathf.Clamp01((sky.GetFloat("_CloudCoverage") - 5.5f) / 4.0f);
+        }
+
+        private Vector3 ReadGroundWind(Material sky)
+        {
+            Vector4 w = sky.GetVector("_Wind");
+            Vector2 dir = new Vector2(w.x, w.y);
+            if (dir.sqrMagnitude <= 0.0001f || w.z <= 0f) return Vector3.zero;
+            dir.Normalize();
+            float speed = Mathf.Clamp(w.z * 0.28f, 0f, 8.0f);
+            return new Vector3(dir.x * speed, 0f, dir.y * speed);
+        }
+
+#if UNITY_EDITOR && !COMPILER_UDONSHARP
+        // Inspect the same material as the runtime without writing to the scene or the proxy.
+        public void ReadPreviewWeather(out float intensity, out Vector3 wind)
+        {
+            ReadPreviewWeather(out intensity, out wind, out _);
+        }
+
+        public void ReadPreviewWeather(out float intensity, out Vector3 wind, out Color tint)
+        {
+            tint = targetSkyAmbientTint;
+            intensity = Mathf.Clamp01(targetSnowIntensity);
+            wind = targetWindVelocity;
+            if (cloudSkySyncMode != 2) return;
+            Material sky = GetActiveSkyMaterial();
+            if (sky == null) return;
+            bool full = sky.HasProperty("_WeatherPrecip") && (sky.HasProperty("_StormLightning") || sky.HasProperty("_CloudCoverage"));
+            if (!full && !(sky.HasProperty("_Cloud25DFormTex") && sky.HasProperty("_CloudCoverage"))) return;
+            intensity = ReadSkyIntensity(sky, full);
+            if (sky.HasProperty("_Wind")) wind = ReadGroundWind(sky);
+            if (sky.HasProperty("_SunColor")) tint = ReadCloudLight(sky, full, sky.GetColor("_SunColor"));
+        }
+#endif
+
+        // Same inputs and weights in both standalone packages. Keep the fog's
+        // material tint and the wet surface highlights under one ambient light.
+        private Color ReadCloudLight(Material sky, bool full, Color sun)
+        {
+            Color cloud = sky.HasProperty("_CloudTint") ? sky.GetColor("_CloudTint") : Color.white;
+            float rain;
+            if (full) rain = sky.GetVector("_WeatherPrecip").x;
+            else if (sky.HasProperty("_CloudSkyExplicitPrecip") && sky.GetFloat("_CloudSkyExplicitPrecip") > 0.5f)
+                rain = sky.GetFloat("_CloudSkyRain");
+            else rain = (sky.GetFloat("_CloudCoverage") - 6f) / 3.8f;
+            // Overcast rain reduces the directional contribution. Do not feed
+            // unbounded HDR sun energy into both layers of scattering.
+            float storm = Mathf.Clamp01(rain);
+            Color ambient = Color.Lerp(cloud, sun, Mathf.Lerp(0.32f, 0.08f, storm));
+            float light = 1f - 0.16f * storm;
+            return new Color(Mathf.Clamp(ambient.r, 0f, 1.5f) * 0.85f * light,
+                Mathf.Clamp(ambient.g, 0f, 1.5f) * 0.92f * light,
+                Mathf.Clamp(ambient.b, 0f, 1.5f) * light, 1f);
+        }
+
         private void SyncCloudSkyAtmosphere()
         {
             if (cloudSkySyncMode == 0) return;
@@ -631,7 +713,8 @@ namespace VRCSnow
             {
                 _cachedSkyCheckMat = sky;
                 bool hasCov = sky.HasProperty("_CloudCoverage");
-                _skyIsFullCloudSky = hasCov && sky.HasProperty("_WeatherPrecip");
+                _skyHasCoverage = hasCov;
+                _skyIsFullCloudSky = sky.HasProperty("_WeatherPrecip") && (hasCov || sky.HasProperty("_StormLightning"));
                 _skyIsCloudSkyLite = !_skyIsFullCloudSky && hasCov && sky.HasProperty("_Cloud25DFormTex");
                 _skyHasWind = sky.HasProperty("_Wind");
                 _skyHasSunColor = sky.HasProperty("_SunColor");
@@ -641,43 +724,24 @@ namespace VRCSnow
 
             if (cloudSkySyncMode == 2)
             {
-                if (_skyIsFullCloudSky && driveCloudSkySnowChannel)
-                {
-                    Vector4 precip = sky.GetVector("_WeatherPrecip");
-                    targetSnowIntensity = Mathf.Clamp01(precip.y > 0.001f ? precip.y : precip.x);
-                }
-                else
-                {
-                    float cov = sky.GetFloat("_CloudCoverage");
-                    targetSnowIntensity = Mathf.Clamp01((cov - 5.5f) / 4.0f);
-                }
-
-                if (_skyHasWind)
-                {
-                    Vector4 w = sky.GetVector("_Wind");
-                    float groundSpd = Mathf.Clamp(w.z * 0.25f, 0.3f, 8.5f);
-                    Vector2 dir = new Vector2(w.x, w.y);
-                    if (dir.sqrMagnitude > 0.0001f)
-                    {
-                        dir.Normalize();
-                        targetWindVelocity = new Vector3(dir.x * groundSpd, 0f, dir.y * groundSpd);
-                    }
-                }
+                targetSnowIntensity = ReadSkyIntensity(sky, _skyIsFullCloudSky);
+                if (_skyHasWind) targetWindVelocity = ReadGroundWind(sky);
                 if (_skyHasSunColor)
                 {
                     Color sc = sky.GetColor("_SunColor");
-                    targetSkyAmbientTint = Color.Lerp(new Color(0.80f, 0.87f, 0.96f, 1f), sc, 0.30f);
+                    targetSkyAmbientTint = ReadCloudLight(sky, _skyIsFullCloudSky, sc);
                 }
             }
             else if (cloudSkySyncMode == 1)
             {
+                if (!_skyHasCoverage && !driveCloudSkySnowChannel) return;
                 #if UNITY_EDITOR
                 if (!_hasSkySnapshot || _modifiedSkySnapshotMat != sky)
                 {
                     _modifiedSkySnapshotMat = sky;
                     _hasSkySnapshot = true;
                     if (_skyHasWind) _origSkyWind = sky.GetVector("_Wind");
-                    _origSkyCoverage = sky.GetFloat("_CloudCoverage");
+                    if (_skyHasCoverage) _origSkyCoverage = sky.GetFloat("_CloudCoverage");
                     if (_skyIsFullCloudSky) _origSkyPrecip = sky.GetVector("_WeatherPrecip");
                     if (_skyHasCloudTint) _origSkyCloudTint = sky.GetColor("_CloudTint");
                 }
@@ -691,7 +755,7 @@ namespace VRCSnow
                 {
                     sky.SetVector("_Wind", new Vector4(wx, wz, Mathf.Clamp(windMag * 2.8f, 2.0f, 34.0f), 0f));
                 }
-                sky.SetFloat("_CloudCoverage", Mathf.Lerp(2.2f, 9.4f, _currentSnow));
+                if (_skyHasCoverage) sky.SetFloat("_CloudCoverage", Mathf.Lerp(2.2f, 9.4f, _currentSnow));
                 if (_skyHasCloudTint)
                 {
                     sky.SetColor("_CloudTint", Color.Lerp(new Color(0.98f, 0.99f, 1.0f, 1f), new Color(0.76f, 0.82f, 0.90f, 1f), _currentSnow));
@@ -721,6 +785,9 @@ namespace VRCSnow
             return transform.position;
         }
 
+        private bool _roofIdle;
+        private bool _fogParked;
+
         private void UpdateTrackingAndOcclusion(bool forceSnapshot)
         {
             Vector3 headPos = GetObserverPosition();
@@ -745,6 +812,18 @@ namespace VRCSnow
             if (!useOverheadOcclusion || occlusionDepthCamera == null || occlusionDepthTexture == null)
             {
                 return;
+            }
+            // Keep tracking the emitter. Sleep only the depth pass, and only
+            // after the surface has fully dried/melted. Refresh on wake-up.
+            if (cloudSkySyncMode == 2 && _currentSnow <= 0f && _currentAccumulation <= 0f)
+            {
+                _roofIdle = true;
+                return;
+            }
+            if (_roofIdle)
+            {
+                forceSnapshot = true;
+                _roofIdle = false;
             }
 
             float safeHeight = Mathf.Max(4f, occlusionCameraHeight);
@@ -1291,9 +1370,20 @@ namespace VRCSnow
 
         private void PushGlobalShaderUniforms()
         {
+            if (_weatherDisabled) return;
             InitShaderPropertyIDs();
 
-            VRCShader.SetGlobalVector(_idParams, new Vector4(_currentSnow, _currentAccumulation, _currentDrift, 1.0f));
+            // In follow mode a clear, bare scene must not inherit the prefab's blowing snow.
+            float drift = _currentDrift;
+            if (cloudSkySyncMode == 2) drift *= Mathf.Max(_currentSnow, _currentAccumulation);
+            // Skip both transparent fog passes only when they contribute nothing.
+            bool parkFog = cloudSkySyncMode == 2 && _currentSnow <= 0f && drift <= 0f;
+            if (volumetricSnowFogRenderer != null && parkFog != _fogParked)
+            {
+                _fogParked = parkFog;
+                volumetricSnowFogRenderer.enabled = !parkFog && qualityTier <= 1;
+            }
+            VRCShader.SetGlobalVector(_idParams, new Vector4(_currentSnow, _currentAccumulation, drift, 1.0f));
             VRCShader.SetGlobalVector(_idWind, new Vector4(_currentWind.x, _currentWind.y, _currentWind.z, _currentTurbulence));
             VRCShader.SetGlobalVector(_idSkyTint, new Vector4(_currentSkyTint.r, _currentSkyTint.g, _currentSkyTint.b, _currentSubsurface));
             VRCShader.SetGlobalVector(_idStyle, new Vector4(
@@ -1362,6 +1452,7 @@ namespace VRCSnow
 
         private void OnDisable()
         {
+            _weatherDisabled = true;
             if (occlusionDepthCamera != null)
             {
                 occlusionDepthCamera.enabled = false;

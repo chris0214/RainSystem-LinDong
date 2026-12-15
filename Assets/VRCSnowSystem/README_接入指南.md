@@ -1,4 +1,13 @@
-# VRCSnowSystem v1.2.5 — VRChat PCVR 世界快速接入指南
+# VRCSnowSystem v1.2.6 — VRChat PCVR 世界快速接入指南
+
+**[v1.2.6 · 降雪跟随实时天空](https://github.com/chris0214/RainSystem-LinDong/releases/tag/1.2.6)**
+
+在凛冬控制器中将 `CloudSky Sync Mode` 设为 `2`，将 `Linked Sky Material` 留空，即可跟随场景当前的 CloudSky 或 CloudSkyLite 天空。
+
+雪量、风和雪雾颜色随天空变化。批量调整积雪材质时会跳过两套天空、雨窗和水面。
+
+由龙娘ChatGPT6.3Astra 协助DEBUG~爱你喵
+
 
 面向 **Unity 2022.3 Built-in RP + VRChat Worlds SDK3（UdonSharp，PCVR D3D11 / DX12 编辑器兼容）** 的实时降雪、积雪、1 米深雪、交互脚印、结冰窗、屋檐冰凌与实时路灯/VRCLV 光雾系统（无外部依赖）。与姐妹项目 [RainSystem-XinYu](https://github.com/chris0214/RainSystem-XinYu) 命名空间完全隔离（`_UdonVRCSnow_*` vs `_UdonVRCRain_*`），可同工程共存。
 

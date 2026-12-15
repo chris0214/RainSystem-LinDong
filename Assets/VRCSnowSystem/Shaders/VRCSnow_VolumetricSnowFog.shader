@@ -37,6 +37,18 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
         _FallbackSnow ("Editor Preview Snow Intensity", Range(0.0, 1.0)) = 0.78
     }
 
+    CGINCLUDE
+    // Optional VRCWater ocean height. Opaque objects still occlude the fog first.
+    float4 _UdonVRCWater_WeatherPlane;
+    float VRCSnow_LimitFogToOcean(float distanceWS, float cameraY, float rayY)
+    {
+        float height = cameraY - _UdonVRCWater_WeatherPlane.x;
+        if (_UdonVRCWater_WeatherPlane.w > 0.5 && height > 0.0 && rayY < -0.0001)
+            return min(distanceWS, height / max(-rayY, 0.0001));
+        return distanceWS;
+    }
+    ENDCG
+
     SubShader
     {
         Tags
@@ -198,7 +210,7 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
 
                 bool isSky = (eyeDepth >= _ProjectionParams.z * 0.985);
                 float sceneWorldDist = isSky ? _MaxDistance : (eyeDepth / cosFwd);
-                float endDist = min(sceneWorldDist, _MaxDistance);
+                float endDist = VRCSnow_LimitFogToOcean(min(sceneWorldDist, _MaxDistance), rayOrigin.y, rayDir.y);
                 float effStartDist = lerp(_StartDistance, _StartDistance * 0.58, blizzardSurge);
                 if (driftRate > 0.02 && _GroundDriftDensity > 0.001)
                 {
@@ -514,7 +526,7 @@ Shader "VRCSnow/Atmosphere/VolumetricSnowFog"
                 float cosFwd = max(0.08, dot(rayDir, camForward));
                 bool isSky = (eyeDepth >= _ProjectionParams.z * 0.985);
                 float sceneWorldDist = isSky ? _MaxDistance : (eyeDepth / cosFwd);
-                float endDist = min(sceneWorldDist, _MaxDistance);
+                float endDist = VRCSnow_LimitFogToOcean(min(sceneWorldDist, _MaxDistance), rayOrigin.y, rayDir.y);
                 if (endDist <= 0.25)
                 {
                     return half4(0.0, 0.0, 0.0, 0.0);

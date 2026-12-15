@@ -437,17 +437,18 @@ namespace VRCSnow.Editor
         private static void PushEditModeUniforms(VRCSnowWeatherController ctrl, Camera srcOccCam, RenderTexture occRT)
         {
             EnsureSafeVRCLVFallbackTexture();
-            float snow = Mathf.Clamp01(ctrl.targetSnowIntensity);
+            ctrl.ReadPreviewWeather(out float snow, out Vector3 wind, out Color tint);
             float accum = ctrl.autoAccumulateFromSnowfall
                 ? (snow > 0.02f ? Mathf.Clamp01(0.18f + snow * 0.88f) : 0f)
                 : Mathf.Clamp01(ctrl.manualSnowAccumulation);
             float drift = Mathf.Clamp01(ctrl.targetDriftIntensity);
+            if (ctrl.cloudSkySyncMode == 2) drift *= Mathf.Max(snow, accum);
 
             Shader.SetGlobalVector("_UdonVRCSnow_Params", new Vector4(snow, accum, drift, 1.0f));
             Shader.SetGlobalVector("_UdonVRCSnow_Wind", new Vector4(
-                ctrl.targetWindVelocity.x, ctrl.targetWindVelocity.y, ctrl.targetWindVelocity.z, Mathf.Clamp(ctrl.targetTurbulence, 0f, 6.0f)));
+                wind.x, wind.y, wind.z, Mathf.Clamp(ctrl.targetTurbulence, 0f, 6.0f)));
             Shader.SetGlobalVector("_UdonVRCSnow_SkyTint", new Vector4(
-                ctrl.targetSkyAmbientTint.r, ctrl.targetSkyAmbientTint.g, ctrl.targetSkyAmbientTint.b, Mathf.Clamp(ctrl.targetSubsurfaceBoost, 0f, 6.0f)));
+                tint.r, tint.g, tint.b, Mathf.Clamp(ctrl.targetSubsurfaceBoost, 0f, 6.0f)));
             Shader.SetGlobalVector("_UdonVRCSnow_Style", new Vector4(
                 Mathf.Clamp(ctrl.snowDensityMultiplier, 0.1f, 12.0f),
                 Mathf.Clamp01(ctrl.windBuildupWeight),

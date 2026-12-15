@@ -2005,6 +2005,16 @@ namespace VRCSnow.Editor
             return hasBounds;
         }
 
+        // These shaders own their rendering passes. A material migration or an extra
+        // overlay mesh would break the water, glass or sky, even if its asset is renamed.
+        private static bool IsWeatherEffectShader(string name)
+        {
+            return name.StartsWith("VRCWater/", StringComparison.Ordinal)
+                || name.StartsWith("VRChat/RainWindow/", StringComparison.Ordinal)
+                || name.StartsWith("CloudSky/", StringComparison.Ordinal)
+                || name.StartsWith("CloudSkyLite/", StringComparison.Ordinal);
+        }
+
         private static bool IsBlockerOrOverlay(Renderer r)
         {
             if (r == null) return true;
@@ -2017,7 +2027,7 @@ namespace VRCSnow.Editor
                 Material m = mats[i];
                 if (m == null || m.shader == null) continue;
                 string sn = m.shader.name;
-                if (sn == NoSnowShaderName || sn == OverlayShaderName ||
+                if (IsWeatherEffectShader(sn) || sn == NoSnowShaderName || sn == OverlayShaderName ||
                     sn.Contains("RefractiveIcicle") ||
                     sn.Contains("GpuSnowVolume") || sn.Contains("ParallaxSnowShells") ||
                     sn.Contains("VolumetricSnowFog") || sn.Contains("DriftingSnow") ||
@@ -2330,6 +2340,7 @@ namespace VRCSnow.Editor
         {
             isCutout = false;
             if (m == null || m.shader == null) return false;
+            if (IsWeatherEffectShader(m.shader.name) || m.shader.name.StartsWith("VRCRain/", StringComparison.Ordinal)) return true;
             bool isTrans = IsTrueTransparentMaterial(m, out isCutout);
             bool isWater = IsLikelyWaterSurfaceName(m.name, false) || IsLikelyWaterSurfaceName(m.shader.name, true);
             bool isGlass = IsLikelyGlassMaterialName(m.name) || IsLikelyGlassMaterialName(m.shader.name);
@@ -3758,7 +3769,7 @@ namespace VRCSnow.Editor
 
         private static bool ApplyOverlayToSingleTarget(MeshRenderer srcMr, Material mat)
         {
-            if (srcMr == null || mat == null) return false;
+            if (mat == null || IsBlockerOrOverlay(srcMr)) return false;
             MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
             if (srcMf == null || srcMf.sharedMesh == null) return false;
 
@@ -4469,6 +4480,7 @@ namespace VRCSnow.Editor
         {
             if (mat == null || mat.shader == null) return false;
             string sn = mat.shader.name;
+            if (IsWeatherEffectShader(sn) || sn.StartsWith("VRCRain/", StringComparison.Ordinal)) return true;
             if (!sn.StartsWith("VRCSnow/", StringComparison.Ordinal)) return false;
             return sn != SnowSurfaceShaderName
                 && sn != SnowTessShaderName
